@@ -1,0 +1,102 @@
+"""Install a built pet into the Hermes pets directory and optionally activate it.
+
+An existing package with the same slug is copied to a timestamped backup
+directory before being replaced, so an overwrite is always reversible.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from . import config
+
+
+def slugify(name: str, pid: int) -> str:
+    """ASCII-only slug — the client uses it as a folder name.
+
+    Chinese names are transliterated to pinyin when pypinyin is available
+    (闪光皮皮 → shuangguangpipi, matching the hand-made pets); otherwise the
+    id-based fallback `seer<pid>` keeps the name safe.
+    """
+    import re
+    raw = (name or "").strip()
+    if raw and not raw.isascii():
+        try:
+            from pypinyin import lazy_pinyin
+            raw = "".join(lazy_pinyin(raw))
+        except Exception:
+            raw = ""
+    s = re.sub(r"[^a-zA-Z0-9]+", "", raw).lower()
+    return s or f"seer{pid}"
+
+
+def install(sheet_dir: Path, slug: str, display_name: str, description: str,
+            select: bool = False, backup: bool = True) -> dict:
+    """Copy a finished pet package into <HERMES_HOME>/pets/<slug>/.
+
+    Returns {dir, backup, selected, message}.
+    """
+    sheet_dir = Path(sheet_dir)
+    src_sheet = sheet_dir / "spritesheet.webp"
+    if not src_sheet.exists():
+        raise FileNotFoundError(src_sheet)
+    dest = config.pets_dir() / slug
+    backup_dir = None
+    if dest.exists() and backup:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup_dir = dest.parent / f"{slug}.bak-{stamp}"
+        shutil.copytree(dest, backup_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src_sheet, dest / "spritesheet.webp")
+    (dest / "pet.json").write_text(
+        json.dumps({"id": slug, "displayName": display_name,
+                    "description": description,
+                    "spritesheetPath": "spritesheet.webp"},
+                   ensure_ascii=False, indent=2), encoding="utf-8")
+    for extra in ("preview.png",):
+        p = sheet_dir / extra
+        if p.exists():
+            shutil.copyfile(p, dest / extra)
+
+    out = {"dir": str(dest), "backup": str(backup_dir) if backup_dir else None,
+           "selected": False, "message": ""}
+    if select:
+        out["message"] = _select(slug)
+        out["selected"] = "active pet set" in out["message"] or "display.pet.slug" in out["message"]
+    return out
+
+
+def _select(slug: str) -> str:
+    """Activate a pet through the Hermes CLI (never by editing config.yaml)."""
+    exe = config.hermes_cli()
+    if not exe:
+        return "找不到 hermes.exe，跳过激活（宠物已安装，手动在设置里选）"
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    try:
+        p = subprocess.run([str(exe), "pets", "select", slug],
+                           env=env, capture_output=True, text=True, timeout=120)
+    except Exception as exc:
+        return f"激活失败：{type(exc).__name__}: {exc}"
+    return (p.stdout or p.stderr or "").strip()
+
+
+def doctor() -> str:
+    exe = config.hermes_cli()
+    if not exe:
+        return "找不到 hermes.exe"
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    p = subprocess.run([str(exe), "pets", "doctor"], env=env,
+                       capture_output=True, text=True, timeout=120)
+    return (p.stdout or p.stderr or "").strip()
+
+
+def installed() -> list[str]:
+    d = config.pets_dir()
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.iterdir()
+                  if p.is_dir() and (p / "pet.json").exists())

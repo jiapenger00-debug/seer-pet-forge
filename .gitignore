@@ -1,0 +1,20 @@
+# build artefacts / caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# bundled runtime (regenerate with tools/build_jre.py)
+tools/jre/
+tools/ffdec.jar
+tools/ffdec/
+
+# local scratch
+work/
+out/
+*.log
+.DS_Store
+Thumbs.db

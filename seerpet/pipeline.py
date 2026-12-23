@@ -1,0 +1,215 @@
+"""Stage orchestration: one pet, one workspace, resumable stages.
+
+Every stage writes its artefacts into <workspace>/<slug>/ and returns paths, so
+a stage can be re-run alone (e.g. after editing plan.json) without redoing the
+expensive SWF export.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import analyze, build, config, extract, fx, install, plan as plan_mod
+from . import preview, resolve, sources, swf, verify
+
+
+def slug_for(name: str, pid: int) -> str:
+    return install.slugify(name, pid)
+
+
+@dataclass
+class Job:
+    query: str
+    workdir: Path
+    pid: int = 0
+    name: str = ""
+    slug: str = ""
+    stages: dict = field(default_factory=dict)
+    log: list[str] = field(default_factory=list)
+
+    def say(self, msg: str) -> None:
+        self.log.append(msg)
+
+    @property
+    def paths(self) -> dict:
+        w = self.workdir
+        return {
+            "swf": w / f"pet{self.pid}.swf",
+            "exp": w / "exp",
+            "profiles": w / "profiles.json",
+            "contact": w / "contact.png",
+            "plan": w / "plan.json",
+            "native": w / "frames_native",
+            "dedup": w / "frames_dedup",
+            "base": w / "build_base",
+            "skills": w / "skills",
+            "fx_root": w / "skills" / "fx",
+            "effects": w / "effects.json",
+            "recipe": w / "recipe.json",
+            "final": w / "build_fx",
+            "preview": w / "preview.png",
+            "true": w / "true_scale.png",
+            "report": w / "report.json",
+        }
+
+
+def new_job(query: str, workdir: Path | None = None) -> Job:
+    """Resolve the query to a pet id and prepare the workspace."""
+    info = resolve.resolve(query)
+    pid, name = info["id"], info["name"]
+    slug = slug_for(name, pid)
+    wd = Path(workdir) if workdir else config.workspace() / slug
+    wd.mkdir(parents=True, exist_ok=True)
+    job = Job(query=query, workdir=wd, pid=pid, name=name, slug=slug)
+    job.say(f"解析：{query} → {name}（id {pid}，来源 {info['source']}）")
+    return job
+
+
+# ------------------------------------------------------------- stages ----
+def stage_fetch(job: Job) -> dict:
+    got = sources.fetch_pet(job.pid, job.workdir)
+    job.say(f"素材：{got['source']}  {got['size']:,} B  md5 {got['md5']}")
+    return got
+
+
+def stage_export(job: Job) -> list[str]:
+    p = job.paths
+    groups = swf.export_sprites(p["swf"], p["exp"])
+    job.say(f"导出 {len(groups)} 个动画组")
+    return groups
+
+
+def stage_analyze(job: Job) -> list[analyze.Group]:
+    p = job.paths
+    groups = analyze.profile(p["exp"])
+    p["profiles"].write_text(
+        json.dumps([g.to_dict() for g in groups], ensure_ascii=False, indent=2),
+        encoding="utf-8")
+    analyze.contact_sheet(p["exp"], p["contact"], groups)
+    usable = [g for g in groups if g.usable]
+    job.say(f"分组画像：{len(groups)} 组，其中 {len(usable)} 组可用；联系表 {p['contact'].name}")
+    return groups
+
+
+def stage_plan(job: Job, groups: list[analyze.Group] | None = None) -> dict:
+    p = job.paths
+    if groups is None:
+        groups = analyze.profile(p["exp"])
+    auto = plan_mod.auto_plan(groups, job.pid)
+    plan_mod.save(auto, p["plan"])
+    for line in plan_mod.explain(auto, groups):
+        job.say("  " + line)
+    return auto
+
+
+def stage_extract(job: Job, plan: dict | None = None) -> dict:
+    p = job.paths
+    plan = plan or plan_mod.load(p["plan"])
+    problems = plan_mod.validate(plan, p["exp"])
+    if problems:
+        raise ValueError("方案有问题：\n" + "\n".join(problems))
+    rep = extract.extract(p["exp"], plan, p["native"])
+    ded = extract.dedup(p["native"], p["dedup"])
+    job.say(f"抽帧 {rep}；去重后 {ded}")
+    return {"extract": rep, "dedup": ded}
+
+
+def stage_build(job: Job, flip: bool = True, jump_scale: float = 0.85) -> Path:
+    p = job.paths
+    sheet = build.build(p["dedup"], p["base"], job.slug, job.name,
+                        f"赛尔号 {job.pid} {job.name}", flip=flip, jump_scale=jump_scale)
+    job.say(f"纯角色图集：{sheet}")
+    return sheet
+
+
+def stage_fx(job: Job, skill_limit: int = 12) -> dict:
+    """Fetch the pet's own skills, screen them, and write an editable recipe."""
+    p = job.paths
+    skills = resolve.skills(job.pid)
+    job.say(f"BWIKI 技能表：{len(skills)} 个")
+    effects = fx.fetch_skills(job.pid, skills, p["skills"], limit=skill_limit,
+                              progress=job.say)
+    p["effects"].write_text(json.dumps(effects, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
+    recipe = fx.auto_recipe(effects)
+    fx.save_recipe(recipe, p["recipe"])
+    job.say(f"可用特效 {len(effects)} 个；recipe 已生成（可改）")
+    return {"skills": len(skills), "effects": effects, "recipe": recipe}
+
+
+def stage_paint(job: Job, recipe: dict | None = None) -> Path:
+    p = job.paths
+    recipe = recipe or json.loads(p["recipe"].read_text(encoding="utf-8"))
+    sheet = fx.apply(p["base"] / "spritesheet.webp", recipe, p["fx_root"], p["final"])
+    job.say(f"特效合成：{sheet}")
+    return sheet
+
+
+def stage_verify(job: Job) -> dict:
+    p = job.paths
+    base = p["base"] / "spritesheet.webp"
+    final = p["final"] / "spritesheet.webp"
+    rep = verify.run(base, final if final.exists() else base)
+    p["report"].write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
+    job.say(verify.format_report(rep))
+    return rep
+
+
+def stage_preview(job: Job) -> list[Path]:
+    p = job.paths
+    final = p["final"] / "spritesheet.webp"
+    sheet = final if final.exists() else p["base"] / "spritesheet.webp"
+    out = [preview.labelled_sheet(sheet, p["preview"])]
+    out += preview.true_scale(sheet, p["true"], gif_prefix=job.workdir / "true")
+    (p["final"] if final.exists() else p["base"]).mkdir(parents=True, exist_ok=True)
+    import shutil
+    shutil.copyfile(p["preview"], (p["final"] if final.exists() else p["base"]) / "preview.png")
+    job.say(f"预览：{p['preview'].name} / {p['true'].name}")
+    return out
+
+
+def stage_install(job: Job, select: bool = False) -> dict:
+    p = job.paths
+    src = p["final"] if (p["final"] / "spritesheet.webp").exists() else p["base"]
+    out = install.install(src, job.slug, job.name, f"赛尔号 {job.pid} {job.name}",
+                          select=select)
+    job.say(f"安装：{out['dir']}" + (f"（备份 {out['backup']}）" if out["backup"] else ""))
+    if out["message"]:
+        job.say(out["message"])
+    return out
+
+
+def run_all(query: str, workdir: Path | None = None, progress=None,
+            with_fx: bool = True, install_it: bool = False, select: bool = False) -> Job:
+    """Full pipeline, stopping at install only when asked."""
+    def say(msg: str) -> None:
+        if progress:
+            progress(msg)
+
+    job = new_job(query, workdir)
+    job.log.clear()
+    if not with_fx:
+        # a stale build_fx from an earlier run would otherwise be previewed and
+        # verified against the fresh base, showing effects that were never asked for
+        shutil.rmtree(job.paths["final"], ignore_errors=True)
+    stage_fetch(job); say(job.log[-1])
+    stage_export(job); say(job.log[-1])
+    groups = stage_analyze(job); say(job.log[-1])
+    stage_plan(job, groups)
+    for line in job.log[-6:]:
+        say(line)
+    stage_extract(job); say(job.log[-1])
+    stage_build(job); say(job.log[-1])
+    if with_fx:
+        stage_fx(job)
+        for line in job.log[-2:]:
+            say(line)
+        stage_paint(job); say(job.log[-1])
+    rep = stage_verify(job); say(verify.format_report(rep))
+    stage_preview(job); say(job.log[-1])
+    if install_it:
+        stage_install(job, select=select); say(job.log[-1])
+    return job
