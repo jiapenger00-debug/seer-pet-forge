@@ -80,6 +80,11 @@ def cmd_install(args) -> int:
     return 0
 
 
+def cmd_ui(args) -> int:
+    from .ui import main as ui_main
+    return ui_main()
+
+
 def cmd_doctor(args) -> int:
     ok, msg = __import__("seerpet.swf", fromlist=["available"]).available()
     print(f"ffdec: {'✓' if ok else '✗'} {msg}")
@@ -129,6 +134,9 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("doctor", help="环境自检")
     s.set_defaults(func=cmd_doctor)
+
+    s = sub.add_parser("ui", help="打开图形界面")
+    s.set_defaults(func=cmd_ui)
 
     args = ap.parse_args(argv)
     try:

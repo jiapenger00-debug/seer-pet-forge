@@ -1,0 +1,238 @@
+"""pywebview front end.
+
+The pipeline runs on a worker thread and appends to a log list; the page polls
+`poll()` for new lines. Everything the user can change (plan.json, recipe.json)
+is edited in the page and written back through `apply_plan` / `apply_recipe`,
+which re-runs only the stages that depend on it.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import mimetypes
+import threading
+import traceback
+from pathlib import Path
+
+from .. import config, install, pipeline, plan as plan_mod, verify
+
+_HTML = Path(__file__).with_name("index.html")
+
+
+def _data_url(path: Path) -> str:
+    if not path.exists():
+        return ""
+    mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+
+
+class Api:
+    def __init__(self) -> None:
+        self.job: pipeline.Job | None = None
+        self.log: list[str] = []
+        self.stage = "idle"
+        self.done = False
+        self.error = ""
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ helpers --
+    def _say(self, msg: str) -> None:
+        with self._lock:
+            self.log.append(msg)
+
+    def _run(self, fn, *a, **kw):
+        self.done = False
+        self.error = ""
+        try:
+            fn(*a, **kw)
+        except Exception as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+            self._say("✗ " + self.error)
+            self._say(traceback.format_exc(limit=3))
+        finally:
+            self.stage = "done" if not self.error else "error"
+            self.done = True
+
+    # --------------------------------------------------------------- api ---
+    def start(self, query: str, with_fx: bool = True) -> dict:
+        if not query.strip():
+            return {"ok": False, "error": "先填名字或 id"}
+        with self._lock:
+            self.log.clear()
+        self.stage = "running"
+        threading.Thread(
+            target=self._run,
+            args=(self._full, query, with_fx),
+            daemon=True,
+        ).start()
+        return {"ok": True}
+
+    def _full(self, query: str, with_fx: bool) -> None:
+        job = pipeline.new_job(query)
+        self.job = job
+        self._say(job.log[-1])
+        if not with_fx:
+            import shutil
+            shutil.rmtree(job.paths["final"], ignore_errors=True)
+        pipeline.stage_fetch(job); self._say(job.log[-1])
+        pipeline.stage_export(job); self._say(job.log[-1])
+        groups = pipeline.stage_analyze(job); self._say(job.log[-1])
+        pipeline.stage_plan(job, groups)
+        for line in job.log[-6:]:
+            self._say(line)
+        pipeline.stage_extract(job); self._say(job.log[-1])
+        pipeline.stage_build(job); self._say(job.log[-1])
+        if with_fx:
+            pipeline.stage_fx(job)
+            for line in job.log[-2:]:
+                self._say(line)
+            pipeline.stage_paint(job); self._say(job.log[-1])
+        rep = pipeline.stage_verify(job)
+        self._say(verify.format_report(rep))
+        pipeline.stage_preview(job); self._say(job.log[-1])
+
+    def poll(self) -> dict:
+        with self._lock:
+            lines = list(self.log)
+            self.log.clear()
+        return {"stage": self.stage, "done": self.done, "error": self.error, "lines": lines}
+
+    def state(self) -> dict:
+        job = self.job
+        if not job:
+            return {"empty": True}
+        p = job.paths
+        groups = []
+        try:
+            profiles = json.loads(p["profiles"].read_text(encoding="utf-8"))
+            groups = [{"name": g["name"], "frames": g["frames"], "usable": g["usable"],
+                       "why": g["why"], "full_body": g["full_body"],
+                       "scale_ratio": g["scale_ratio"]} for g in profiles]
+        except (OSError, ValueError):
+            pass
+        plan = {}
+        try:
+            plan = json.loads(p["plan"].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        recipe = {}
+        try:
+            recipe = json.loads(p["recipe"].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        effects = []
+        try:
+            effects = json.loads(p["effects"].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        report = {}
+        try:
+            report = json.loads(p["report"].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        final = p["final"] / "spritesheet.webp"
+        sheet = final if final.exists() else p["base"] / "spritesheet.webp"
+        return {
+            "empty": False, "pid": job.pid, "name": job.name, "slug": job.slug,
+            "workdir": str(job.workdir),
+            "groups": groups, "plan": plan, "recipe": recipe, "effects": effects,
+            "report": report,
+            "images": {
+                "preview": _data_url(p["preview"]),
+                "true": _data_url(p["true"]),
+                "contact": _data_url(p["contact"]),
+            },
+            "has_fx": final.exists(),
+            "installed": install.installed(),
+            "active": _active_slug(),
+        }
+
+    def apply_plan(self, plan: dict) -> dict:
+        """Save an edited plan, then re-extract, rebuild, verify, preview."""
+        job = self.job
+        if not job:
+            return {"ok": False, "error": "还没有任务"}
+        problems = plan_mod.validate(plan, job.paths["exp"])
+        if problems:
+            return {"ok": False, "error": "；".join(problems)}
+        plan_mod.save(plan, job.paths["plan"])
+        self.stage = "running"
+        threading.Thread(target=self._run, args=(self._rebuild_from_plan, job, plan),
+                         daemon=True).start()
+        return {"ok": True}
+
+    def _rebuild_from_plan(self, job, plan: dict) -> None:
+        pipeline.stage_extract(job, plan); self._say(job.log[-1])
+        pipeline.stage_build(job); self._say(job.log[-1])
+        if job.paths["recipe"].exists():
+            pipeline.stage_paint(job); self._say(job.log[-1])
+        self._say(verify.format_report(pipeline.stage_verify(job)))
+        pipeline.stage_preview(job); self._say(job.log[-1])
+
+    def apply_recipe(self, recipe: dict) -> dict:
+        job = self.job
+        if not job:
+            return {"ok": False, "error": "还没有任务"}
+        from .. import fx
+        fx.save_recipe(recipe, job.paths["recipe"])
+        self.stage = "running"
+        threading.Thread(target=self._run, args=(self._repaint, job, recipe),
+                         daemon=True).start()
+        return {"ok": True}
+
+    def _repaint(self, job, recipe: dict) -> None:
+        pipeline.stage_paint(job, recipe); self._say(job.log[-1])
+        self._say(verify.format_report(pipeline.stage_verify(job)))
+        pipeline.stage_preview(job); self._say(job.log[-1])
+
+    def install_pet(self, select: bool = True) -> dict:
+        job = self.job
+        if not job:
+            return {"ok": False, "error": "还没有任务"}
+        try:
+            out = pipeline.stage_install(job, select=select)
+        except Exception as exc:
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": True, **out}
+
+    def env(self) -> dict:
+        from .. import swf
+        ok, msg = swf.available()
+        return {"ffdec": ok, "ffdec_msg": msg,
+                "resource": str(config.resource_root() or "未找到（走线上回退）"),
+                "hermes": str(config.hermes_home()),
+                "installed": install.installed()}
+
+
+def _active_slug() -> str:
+    try:
+        text = (config.hermes_home() / "config.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    in_display = in_pet = False
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        ind = len(raw) - len(raw.lstrip())
+        if ind == 0:
+            in_display = s.startswith("display:")
+            in_pet = False
+        elif in_display and ind == 2:
+            in_pet = s.startswith("pet:")
+        elif in_display and in_pet and ind == 4 and s.startswith("slug:"):
+            return s.split(":", 1)[1].strip().strip("'\"")
+    return ""
+
+
+def main() -> int:
+    import webview
+    api = Api()
+    webview.create_window("Seer Pet Forge — 赛尔号精灵桌宠工坊",
+                          str(_HTML), js_api=api, width=1180, height=860)
+    webview.start()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

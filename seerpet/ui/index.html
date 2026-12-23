@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Seer Pet Forge</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+         background:#16171c; color:#e6e6ea; }
+  header { padding:14px 20px; background:#1e2028; border-bottom:1px solid #2c2f3a;
+           display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0 12px 0 0; font-weight:600; }
+  input[type=text] { background:#12131a; border:1px solid #353947; color:#e6e6ea;
+                     padding:8px 10px; border-radius:6px; width:240px; }
+  button { background:#3b6ef5; color:#fff; border:0; padding:8px 16px; border-radius:6px;
+           cursor:pointer; font-size:14px; }
+  button.ghost { background:#2a2d38; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  label { display:flex; align-items:center; gap:6px; color:#b8bcc8; }
+  main { display:grid; grid-template-columns: 380px 1fr; gap:0; height:calc(100vh - 61px); }
+  #left { border-right:1px solid #2c2f3a; display:flex; flex-direction:column; }
+  #log { flex:1; overflow:auto; padding:12px; font:12px/1.6 ui-monospace,Consolas,monospace;
+         white-space:pre-wrap; color:#c9cede; background:#12131a; }
+  #env { padding:10px 12px; border-top:1px solid #2c2f3a; font-size:12px; color:#8d93a6; }
+  #right { overflow:auto; padding:16px 20px; }
+  .tabs { display:flex; gap:6px; margin-bottom:14px; }
+  .tabs button { background:#242733; }
+  .tabs button.on { background:#3b6ef5; }
+  .panel { display:none; }
+  .panel.on { display:block; }
+  img { max-width:100%; border-radius:8px; border:1px solid #2c2f3a; background:#0f1014; }
+  .row { display:grid; grid-template-columns: 90px 1fr 80px 80px; gap:8px; align-items:center;
+         margin-bottom:8px; }
+  select, input[type=number] { background:#12131a; border:1px solid #353947; color:#e6e6ea;
+                               padding:6px 8px; border-radius:6px; width:100%; }
+  textarea { width:100%; height:300px; background:#12131a; border:1px solid #353947;
+             color:#e6e6ea; border-radius:6px; padding:10px;
+             font:12px/1.5 ui-monospace,Consolas,monospace; }
+  .hint { color:#8d93a6; font-size:12px; margin:6px 0 12px; }
+  .ok { color:#7ee787; } .bad { color:#ff7b72; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  td, th { border-bottom:1px solid #2c2f3a; padding:6px 8px; text-align:left; }
+  .bar { display:flex; gap:10px; align-items:center; margin:12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Seer Pet Forge</h1>
+  <input id="q" type="text" placeholder="精灵名字或 id，例如 索伦森 / 2000">
+  <label><input id="fx" type="checkbox" checked> 加技能特效</label>
+  <button id="go">开始</button>
+  <span id="status" class="hint"></span>
+</header>
+
+<main>
+  <section id="left">
+    <div id="log"></div>
+    <div id="env">环境检查中…</div>
+  </section>
+
+  <section id="right">
+    <div class="tabs">
+      <button data-t="preview" class="on">预览</button>
+      <button data-t="plan">方案</button>
+      <button data-t="fxp">特效</button>
+      <button data-t="verify">验收</button>
+      <button data-t="install">安装</button>
+    </div>
+
+    <div class="panel on" id="preview">
+      <div class="hint">九行总览（深色底）与真实 192×208 尺寸（浅色桌面底）。判断好不好看请看第二张。</div>
+      <img id="img-preview" alt="九行预览">
+      <div class="hint" style="margin-top:14px">真实尺寸</div>
+      <img id="img-true" alt="真实尺寸">
+      <div class="hint" style="margin-top:14px">全部动画组联系表（绿✓=可用）</div>
+      <img id="img-contact" alt="联系表">
+    </div>
+
+    <div class="panel" id="plan">
+      <div class="hint">每个状态用哪个动画组、哪段帧。改完点「应用方案」只重跑抽帧→构图→验收。</div>
+      <div id="plan-rows"></div>
+      <div class="bar">
+        <button id="apply-plan">应用方案</button>
+        <button id="reload" class="ghost">放弃修改</button>
+      </div>
+    </div>
+
+    <div class="panel" id="fxp">
+      <div class="hint">recipe.json：每行一组图层。<code>halo</code> 是程序光晕（不是游戏素材），
+        其余是精灵自己的技能特效。</div>
+      <textarea id="recipe"></textarea>
+      <div class="bar">
+        <button id="apply-recipe">应用特效</button>
+      </div>
+      <div class="hint">可用特效</div>
+      <table id="effects"><thead><tr><th>技能</th><th>组</th><th>帧</th><th>得分</th></tr></thead><tbody></tbody></table>
+    </div>
+
+    <div class="panel" id="verify">
+      <div class="hint">量化验收：bbox / 朝向 / 角色像素零改动 / 特效可见度 / 单元格质量。</div>
+      <pre id="report" style="font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap"></pre>
+    </div>
+
+    <div class="panel" id="install">
+      <div class="hint">装进 Hermes 的 pets 目录。同名 slug 已存在时会先自动备份。</div>
+      <div class="bar">
+        <button id="install-btn">安装并激活</button>
+        <span id="install-msg" class="hint"></span>
+      </div>
+      <div class="hint">已装桌宠</div>
+      <div id="installed"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = () => window.pywebview.api;
+let polling = null, lastState = null;
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on'));
+  document.querySelectorAll('.panel').forEach(x => x.classList.remove('on'));
+  b.classList.add('on');
+  $('#' + b.dataset.t).classList.add('on');
+});
+
+function log(line) {
+  const el = $('#log');
+  el.textContent += line + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+
+async function refresh() {
+  const s = await api().state();
+  if (s.empty) return;
+  lastState = s;
+  $('#status').textContent = `${s.name}（id ${s.pid}，slug ${s.slug}）`;
+  $('#img-preview').src = s.images.preview || '';
+  $('#img-true').src = s.images.true || '';
+  $('#img-contact').src = s.images.contact || '';
+  renderPlan(s);
+  $('#recipe').value = JSON.stringify(s.recipe || {}, null, 2);
+  const tb = $('#effects tbody');
+  tb.innerHTML = '';
+  (s.effects || []).forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${e.sid} ${e.name||''}</td><td>${e.group}</td>
+                    <td>${(e.frames||[]).join(',')}</td><td>${e.score}</td>`;
+    tb.appendChild(tr);
+  });
+  $('#report').textContent = JSON.stringify(s.report || {}, null, 2);
+  $('#installed').textContent = (s.installed || []).join('  ');
+}
+
+function renderPlan(s) {
+  const wrap = $('#plan-rows');
+  wrap.innerHTML = '';
+  const states = ['idle','waving','failed','waiting','running','review'];
+  const cn = {idle:'待机',waving:'完成',failed:'失败',waiting:'等输入',running:'回复中',review:'思考'};
+  states.forEach(st => {
+    const cur = (s.plan || {})[st] || ['', 0, 0];
+    const row = document.createElement('div');
+    row.className = 'row';
+    const sel = document.createElement('select');
+    sel.dataset.state = st;
+    (s.groups || []).forEach(g => {
+      const o = document.createElement('option');
+      o.value = g.name;
+      o.textContent = `${g.usable ? '✓' : '✗'} ${g.name}（${g.frames} 帧，IoU ${g.full_body}）`;
+      if (g.name === cur[0]) o.selected = true;
+      sel.appendChild(o);
+    });
+    const a = document.createElement('input'); a.type = 'number'; a.value = cur[1]; a.min = 0;
+    const b = document.createElement('input'); b.type = 'number'; b.value = cur[2]; b.min = 0;
+    row.innerHTML = `<div>${cn[st]} <span class="hint">${st}</span></div>`;
+    row.appendChild(sel); row.appendChild(a); row.appendChild(b);
+    wrap.appendChild(row);
+  });
+}
+
+function readPlan() {
+  const plan = {};
+  document.querySelectorAll('#plan-rows select').forEach(sel => {
+    const row = sel.parentElement;
+    const nums = row.querySelectorAll('input');
+    plan[sel.dataset.state] = [sel.value, +nums[0].value, +nums[1].value];
+  });
+  return plan;
+}
+
+async function poll() {
+  const r = await api().poll();
+  (r.lines || []).forEach(log);
+  if (r.done) {
+    clearInterval(polling); polling = null;
+    $('#go').disabled = false;
+    log(r.error ? '✗ 失败' : '✓ 完成');
+    await refresh();
+  }
+}
+
+$('#go').onclick = async () => {
+  const q = $('#q').value.trim();
+  if (!q) return;
+  $('#log').textContent = '';
+  $('#go').disabled = true;
+  log('▶ ' + q);
+  const r = await api().start(q, $('#fx').checked);
+  if (!r.ok) { log('✗ ' + r.error); $('#go').disabled = false; return; }
+  polling = setInterval(poll, 600);
+};
+
+$('#apply-plan').onclick = async () => {
+  const r = await api().apply_plan(readPlan());
+  if (!r.ok) { log('✗ ' + r.error); return; }
+  log('▶ 应用方案…');
+  polling = setInterval(poll, 600);
+};
+
+$('#apply-recipe').onclick = async () => {
+  let obj;
+  try { obj = JSON.parse($('#recipe').value); }
+  catch (e) { log('✗ recipe 不是合法 JSON：' + e.message); return; }
+  const r = await api().apply_recipe(obj);
+  if (!r.ok) { log('✗ ' + r.error); return; }
+  log('▶ 应用特效…');
+  polling = setInterval(poll, 600);
+};
+
+$('#reload').onclick = refresh;
+
+$('#install-btn').onclick = async () => {
+  const r = await api().install_pet(true);
+  $('#install-msg').textContent = r.ok ? `已装到 ${r.dir}` : '✗ ' + r.error;
+  log(r.ok ? `✓ 安装 ${r.dir}` : '✗ ' + r.error);
+  if (r.ok) refresh();
+};
+
+window.addEventListener('pywebviewready', async () => {
+  const e = await api().env();
+  $('#env').innerHTML =
+    `ffdec：${e.ffdec ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'} ${e.ffdec_msg}<br>` +
+    `资源包：${e.resource}<br>Hermes：${e.hermes}<br>已装 ${e.installed.length} 只`;
+});
+</script>
+</body>
+</html>

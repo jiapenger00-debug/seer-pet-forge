@@ -1,0 +1,4 @@
+pywebview>=6.0
+pillow>=10.0
+numpy>=1.26
+pypinyin>=0.50
