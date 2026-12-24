@@ -195,6 +195,9 @@ class Api:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         return {"ok": True, **out}
 
+    def gallery(self) -> dict:
+        return {"pets": install.gallery(), "active": _active_slug()}
+
     def env(self) -> dict:
         from .. import swf
         ok, msg = swf.available()

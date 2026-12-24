@@ -102,3 +102,43 @@ def installed() -> list[str]:
         return []
     return sorted(p.name for p in d.iterdir()
                   if p.is_dir() and (p / "pet.json").exists())
+
+
+def gallery() -> list[dict]:
+    """Installed pets with an idle-frame thumbnail, for the UI home view.
+
+    The thumbnail is the first cell of row 0 (idle) at native 192x208, so what
+    the grid shows is exactly what lands on the desktop.
+    """
+    import base64
+    import io
+
+    from PIL import Image
+
+    d = config.pets_dir()
+    if not d.is_dir():
+        return []
+    out: list[dict] = []
+    for p in sorted(d.iterdir()):
+        meta_p = p / "pet.json"
+        sheet = p / "spritesheet.webp"
+        if not (p.is_dir() and meta_p.exists() and sheet.exists()):
+            continue
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        thumb = ""
+        try:
+            with Image.open(sheet) as im:
+                cell = im.convert("RGBA").crop((0, 0, config.CELL_W, config.CELL_H))
+                buf = io.BytesIO()
+                cell.save(buf, "PNG")
+            thumb = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        except Exception:
+            thumb = ""
+        out.append({"slug": p.name,
+                    "name": meta.get("displayName", p.name),
+                    "description": meta.get("description", ""),
+                    "thumb": thumb})
+    return out

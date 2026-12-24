@@ -18,13 +18,14 @@
   button.ghost { background:#2a2d38; }
   button:disabled { opacity:.45; cursor:not-allowed; }
   label { display:flex; align-items:center; gap:6px; color:#b8bcc8; }
-  main { display:grid; grid-template-columns: 380px 1fr; gap:0; height:calc(100vh - 61px); }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:0; height:calc(100vh - 61px); }
   #left { border-right:1px solid #2c2f3a; display:flex; flex-direction:column; }
   #log { flex:1; overflow:auto; padding:12px; font:12px/1.6 ui-monospace,Consolas,monospace;
          white-space:pre-wrap; color:#c9cede; background:#12131a; }
+  #log-hint { padding:12px; font-size:12px; color:#6d7386; background:#12131a; }
   #env { padding:10px 12px; border-top:1px solid #2c2f3a; font-size:12px; color:#8d93a6; }
   #right { overflow:auto; padding:16px 20px; }
-  .tabs { display:flex; gap:6px; margin-bottom:14px; }
+  .tabs { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
   .tabs button { background:#242733; }
   .tabs button.on { background:#3b6ef5; }
   .panel { display:none; }
@@ -42,6 +43,24 @@
   table { border-collapse:collapse; width:100%; font-size:12px; }
   td, th { border-bottom:1px solid #2c2f3a; padding:6px 8px; text-align:left; }
   .bar { display:flex; gap:10px; align-items:center; margin:12px 0; }
+
+  /* empty state — never a broken <img> */
+  .ph { border:1px dashed #3a3f4e; border-radius:8px; padding:26px 20px; text-align:center;
+        color:#6d7386; background:#12131a; }
+  .ph b { display:block; color:#9aa0b4; font-weight:600; margin-bottom:4px; }
+  .ph span { font-size:12px; }
+
+  /* gallery */
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; }
+  .card { background:#12131a; border:1px solid #2c2f3a; border-radius:10px; padding:10px;
+          display:flex; flex-direction:column; gap:6px; }
+  .card.on { border-color:#3b6ef5; box-shadow:0 0 0 1px #3b6ef5 inset; }
+  .card img { width:192px; height:208px; object-fit:contain; background:#0f1014; border:0;
+              border-radius:6px; align-self:center; }
+  .card .nm { font-weight:600; }
+  .card .ds { font-size:12px; color:#8d93a6; line-height:1.4; }
+  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px;
+         background:#3b6ef5; color:#fff; margin-left:6px; }
 </style>
 </head>
 <body>
@@ -55,43 +74,55 @@
 
 <main>
   <section id="left">
+    <div id="log-hint">在上面输入精灵名字或 id，点「开始」。<br>日志会显示每一步在做什么。</div>
     <div id="log"></div>
     <div id="env">环境检查中…</div>
   </section>
 
   <section id="right">
     <div class="tabs">
-      <button data-t="preview" class="on">预览</button>
+      <button data-t="home" class="on">已装桌宠</button>
+      <button data-t="preview">预览</button>
       <button data-t="plan">方案</button>
       <button data-t="fxp">特效</button>
       <button data-t="verify">验收</button>
       <button data-t="install">安装</button>
     </div>
 
-    <div class="panel on" id="preview">
+    <div class="panel on" id="home">
+      <div class="hint" id="home-count">读取中…</div>
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div class="panel" id="preview">
       <div class="hint">九行总览（深色底）与真实 192×208 尺寸（浅色桌面底）。判断好不好看请看第二张。</div>
-      <img id="img-preview" alt="九行预览">
+      <div class="ph" id="ph-preview"><b>还没有预览</b><span>先在上面输入名字点「开始」</span></div>
+      <img id="img-preview" alt="九行预览" hidden>
       <div class="hint" style="margin-top:14px">真实尺寸</div>
-      <img id="img-true" alt="真实尺寸">
+      <div class="ph" id="ph-true"><b>还没有预览</b><span>跑完一次任务后出现</span></div>
+      <img id="img-true" alt="真实尺寸" hidden>
       <div class="hint" style="margin-top:14px">全部动画组联系表（绿✓=可用）</div>
-      <img id="img-contact" alt="联系表">
+      <div class="ph" id="ph-contact"><b>还没有联系表</b><span>跑完一次任务后出现</span></div>
+      <img id="img-contact" alt="联系表" hidden>
     </div>
 
     <div class="panel" id="plan">
       <div class="hint">每个状态用哪个动画组、哪段帧。改完点「应用方案」只重跑抽帧→构图→验收。</div>
+      <div class="ph" id="ph-plan"><b>还没有方案</b><span>先跑一次任务，自动方案会出现在这里</span></div>
       <div id="plan-rows"></div>
       <div class="bar">
-        <button id="apply-plan">应用方案</button>
-        <button id="reload" class="ghost">放弃修改</button>
+        <button id="apply-plan" disabled>应用方案</button>
+        <button id="reload" class="ghost" disabled>放弃修改</button>
       </div>
     </div>
 
     <div class="panel" id="fxp">
       <div class="hint">recipe.json：每行一组图层。<code>halo</code> 是程序光晕（不是游戏素材），
         其余是精灵自己的技能特效。</div>
-      <textarea id="recipe"></textarea>
+      <div class="ph" id="ph-recipe"><b>还没有特效配方</b><span>勾了「加技能特效」跑一次就有了</span></div>
+      <textarea id="recipe" hidden></textarea>
       <div class="bar">
-        <button id="apply-recipe">应用特效</button>
+        <button id="apply-recipe" disabled>应用特效</button>
       </div>
       <div class="hint">可用特效</div>
       <table id="effects"><thead><tr><th>技能</th><th>组</th><th>帧</th><th>得分</th></tr></thead><tbody></tbody></table>
@@ -99,17 +130,16 @@
 
     <div class="panel" id="verify">
       <div class="hint">量化验收：bbox / 朝向 / 角色像素零改动 / 特效可见度 / 单元格质量。</div>
+      <div class="ph" id="ph-report"><b>还没有验收报告</b><span>跑完一次任务后出现</span></div>
       <pre id="report" style="font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap"></pre>
     </div>
 
     <div class="panel" id="install">
       <div class="hint">装进 Hermes 的 pets 目录。同名 slug 已存在时会先自动备份。</div>
       <div class="bar">
-        <button id="install-btn">安装并激活</button>
+        <button id="install-btn" disabled>安装并激活</button>
         <span id="install-msg" class="hint"></span>
       </div>
-      <div class="hint">已装桌宠</div>
-      <div id="installed"></div>
     </div>
   </section>
 </main>
@@ -117,7 +147,7 @@
 <script>
 const $ = s => document.querySelector(s);
 const api = () => window.pywebview.api;
-let polling = null, lastState = null;
+let polling = null;
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on'));
@@ -127,21 +157,51 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
 });
 
 function log(line) {
+  $('#log-hint').hidden = true;
   const el = $('#log');
   el.textContent += line + '\n';
   el.scrollTop = el.scrollHeight;
 }
 
+function setImg(id, ph, src) {
+  const img = $('#' + id), box = $('#' + ph);
+  if (src) { img.src = src; img.hidden = false; box.hidden = true; }
+  else { img.hidden = true; box.hidden = false; }
+}
+
+async function loadGallery() {
+  const g = await api().gallery();
+  const grid = $('#grid');
+  grid.innerHTML = '';
+  $('#home-count').textContent = `已装 ${g.pets.length} 只。当前激活：${g.active || '未知'}`;
+  g.pets.forEach(p => {
+    const d = document.createElement('div');
+    d.className = 'card' + (p.slug === g.active ? ' on' : '');
+    d.innerHTML =
+      (p.thumb ? `<img src="${p.thumb}" alt="">` : `<div class="ph"><b>无缩略图</b></div>`) +
+      `<div class="nm">${p.name}${p.slug === g.active ? '<span class="tag">当前</span>' : ''}</div>` +
+      `<div class="ds">${p.slug}</div>` +
+      (p.description ? `<div class="ds">${p.description}</div>` : '');
+    grid.appendChild(d);
+  });
+}
+
 async function refresh() {
   const s = await api().state();
   if (s.empty) return;
-  lastState = s;
   $('#status').textContent = `${s.name}（id ${s.pid}，slug ${s.slug}）`;
-  $('#img-preview').src = s.images.preview || '';
-  $('#img-true').src = s.images.true || '';
-  $('#img-contact').src = s.images.contact || '';
+  setImg('img-preview', 'ph-preview', s.images.preview);
+  setImg('img-true', 'ph-true', s.images.true);
+  setImg('img-contact', 'ph-contact', s.images.contact);
   renderPlan(s);
+  $('#ph-plan').hidden = true;
+  $('#apply-plan').disabled = false;
+  $('#reload').disabled = false;
+  const hasRecipe = s.recipe && Object.keys(s.recipe).length;
+  $('#ph-recipe').hidden = !!hasRecipe;
+  $('#recipe').hidden = !hasRecipe;
   $('#recipe').value = JSON.stringify(s.recipe || {}, null, 2);
+  $('#apply-recipe').disabled = !hasRecipe;
   const tb = $('#effects tbody');
   tb.innerHTML = '';
   (s.effects || []).forEach(e => {
@@ -150,8 +210,10 @@ async function refresh() {
                     <td>${(e.frames||[]).join(',')}</td><td>${e.score}</td>`;
     tb.appendChild(tr);
   });
-  $('#report').textContent = JSON.stringify(s.report || {}, null, 2);
-  $('#installed').textContent = (s.installed || []).join('  ');
+  const hasReport = s.report && Object.keys(s.report).length;
+  $('#ph-report').hidden = !!hasReport;
+  $('#report').textContent = hasReport ? JSON.stringify(s.report, null, 2) : '';
+  $('#install-btn').disabled = false;
 }
 
 function renderPlan(s) {
@@ -198,12 +260,13 @@ async function poll() {
     $('#go').disabled = false;
     log(r.error ? '✗ 失败' : '✓ 完成');
     await refresh();
+    await loadGallery();
   }
 }
 
 $('#go').onclick = async () => {
   const q = $('#q').value.trim();
-  if (!q) return;
+  if (!q) { log('✗ 先填名字或 id'); return; }
   $('#log').textContent = '';
   $('#go').disabled = true;
   log('▶ ' + q);
@@ -235,14 +298,15 @@ $('#install-btn').onclick = async () => {
   const r = await api().install_pet(true);
   $('#install-msg').textContent = r.ok ? `已装到 ${r.dir}` : '✗ ' + r.error;
   log(r.ok ? `✓ 安装 ${r.dir}` : '✗ ' + r.error);
-  if (r.ok) refresh();
+  if (r.ok) { await refresh(); await loadGallery(); }
 };
 
 window.addEventListener('pywebviewready', async () => {
   const e = await api().env();
   $('#env').innerHTML =
     `ffdec：${e.ffdec ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'} ${e.ffdec_msg}<br>` +
-    `资源包：${e.resource}<br>Hermes：${e.hermes}<br>已装 ${e.installed.length} 只`;
+    `资源包：${e.resource}<br>Hermes：${e.hermes}`;
+  await loadGallery();
 });
 </script>
 </body>
