@@ -237,6 +237,13 @@ class Api:
     def rotation(self) -> dict:
         return rotation.status()
 
+    def delete_pet(self, slug: str) -> dict:
+        """Remove an installed pet (moved to the trash, still recoverable)."""
+        out = install.delete(slug)
+        if out["ok"]:
+            self._say(f"🗑 已删除 {slug} → {out['moved_to']}")
+        return out
+
     def set_rotation(self, paused: bool) -> dict:
         # No _say() here: the page logs the result itself, and a buffered line
         # would surface later on the next poll.
@@ -252,24 +259,7 @@ class Api:
 
 
 def _active_slug() -> str:
-    try:
-        text = (config.hermes_home() / "config.yaml").read_text(encoding="utf-8")
-    except OSError:
-        return ""
-    in_display = in_pet = False
-    for raw in text.splitlines():
-        s = raw.strip()
-        if not s or s.startswith("#"):
-            continue
-        ind = len(raw) - len(raw.lstrip())
-        if ind == 0:
-            in_display = s.startswith("display:")
-            in_pet = False
-        elif in_display and ind == 2:
-            in_pet = s.startswith("pet:")
-        elif in_display and in_pet and ind == 4 and s.startswith("slug:"):
-            return s.split(":", 1)[1].strip().strip("'\"")
-    return ""
+    return install.active_slug()
 
 
 def main() -> int:

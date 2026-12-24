@@ -60,15 +60,31 @@
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; }
   .card { background:#12131a; border:1px solid #2c2f3a; border-radius:10px; padding:10px;
           display:flex; flex-direction:column; gap:6px; cursor:pointer;
-          transition:border-color .12s, transform .12s; }
+          transition:border-color .12s, transform .12s; position:relative; }
   .card:hover { border-color:#3b6ef5; transform:translateY(-2px); }
   .card.on { border-color:#3b6ef5; box-shadow:0 0 0 1px #3b6ef5 inset; }
+  .card .del { position:absolute; top:6px; right:6px; padding:2px 8px; font-size:12px;
+               background:#3a2026; color:#ff9a92; border:1px solid #5a2b33;
+               border-radius:6px; opacity:0; transition:opacity .12s; }
+  .card:hover .del { opacity:1; }
+  .card .del:hover { background:#7a2b33; color:#fff; }
   .card img { width:192px; height:208px; object-fit:contain; background:#0f1014; border:0;
               border-radius:6px; align-self:center; }
   .card .nm { font-weight:600; }
   .card .ds { font-size:12px; color:#8d93a6; line-height:1.4; }
   .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px;
          background:#3b6ef5; color:#fff; margin-left:6px; }
+
+  /* confirm modal */
+  #modal { position:fixed; inset:0; background:rgba(0,0,0,.62); display:none;
+           align-items:center; justify-content:center; z-index:99; }
+  #modal .box { background:#1e2028; border:1px solid #2c2f3a; border-radius:10px;
+                padding:20px 22px; max-width:440px; }
+  #modal .t { font-weight:600; margin-bottom:8px; }
+  #modal .d { color:#b8bcc8; font-size:13px; margin-bottom:14px; line-height:1.7; }
+  #modal code { background:#12131a; padding:1px 5px; border-radius:4px; }
+  button.danger { background:#c0392b; }
+  button.danger:hover { background:#e04b3a; }
 </style>
 </head>
 <body>
@@ -160,6 +176,17 @@
   </section>
 </main>
 
+<div id="modal">
+  <div class="box">
+    <div class="t" id="modal-title">删除桌宠</div>
+    <div class="d" id="modal-desc"></div>
+    <div class="bar" style="justify-content:flex-end; margin:0">
+      <button id="modal-no" class="ghost">取消</button>
+      <button id="modal-yes" class="danger">删除</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = s => document.querySelector(s);
 const api = () => window.pywebview.api;
@@ -208,10 +235,40 @@ async function loadGallery() {
       `<div class="nm">${p.name}${p.slug === g.active ? '<span class="tag">当前</span>' : ''}</div>` +
       `<div class="ds">${p.slug}</div>` +
       (p.description ? `<div class="ds">${p.description}</div>` : '');
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '删除';
+    del.title = '从已装列表里移除';
+    del.onclick = (ev) => { ev.stopPropagation(); askDelete(p.slug, p.name); };
+    d.appendChild(del);
     d.onclick = () => selectPet(p.slug, p.name);
     grid.appendChild(d);
   });
 }
+
+let pendingDelete = null;
+function askDelete(slug, name) {
+  pendingDelete = slug;
+  $('#modal-title').textContent = `删除「${name}」？`;
+  $('#modal-desc').innerHTML =
+    `slug：<code>${slug}</code><br>` +
+    `它会从已装列表和自动轮换里消失。<br>` +
+    `文件不会真删，移到回收站目录 <code>pets_trash/</code>，随时能拿回来。<br>` +
+    `<span style="color:#ff9a92">当前桌宠不能删，先切到别的。</span>`;
+  $('#modal').style.display = 'flex';
+}
+
+$('#modal-no').onclick = () => { pendingDelete = null; $('#modal').style.display = 'none'; };
+
+$('#modal-yes').onclick = async () => {
+  const slug = pendingDelete;
+  pendingDelete = null;
+  $('#modal').style.display = 'none';
+  if (!slug) return;
+  const r = await api().delete_pet(slug);
+  log(r.ok ? `🗑 已删除 ${slug}（文件移到 ${r.moved_to}）` : '✗ ' + r.message);
+  await loadGallery();
+};
 
 async function selectPet(slug, name) {
   if (slug === lastActive) return;

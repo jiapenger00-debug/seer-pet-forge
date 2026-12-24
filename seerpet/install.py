@@ -118,6 +118,56 @@ def installed() -> list[str]:
                   if p.is_dir() and (p / "pet.json").exists())
 
 
+def active_slug() -> str:
+    """The pet Hermes is currently showing (display.pet.slug in config.yaml)."""
+    try:
+        text = (config.hermes_home() / "config.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    in_display = in_pet = False
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        ind = len(raw) - len(raw.lstrip())
+        if ind == 0:
+            in_display = s.startswith("display:")
+            in_pet = False
+        elif in_display and ind == 2:
+            in_pet = s.startswith("pet:")
+        elif in_display and in_pet and ind == 4 and s.startswith("slug:"):
+            return s.split(":", 1)[1].strip().strip("'\"")
+    return ""
+
+
+def trash_dir() -> Path:
+    """Where deleted pets go. Deliberately OUTSIDE pets/, so neither Hermes
+    nor the rotation script can see a deleted pet."""
+    return config.hermes_home() / "pets_trash"
+
+
+def delete(slug: str) -> dict:
+    """Remove an installed pet, moving it to the trash so it stays recoverable.
+
+    The active pet is refused: deleting it would leave display.pet.slug
+    pointing at a directory that no longer exists.
+    """
+    src = config.pets_dir() / slug
+    if not (src / "pet.json").exists():
+        return {"ok": False, "message": f"没装这只：{slug}"}
+
+    if active_slug() == slug:
+        return {"ok": False, "message": f"{slug} 是当前桌宠，先切到别的再删"}
+
+    dest = trash_dir() / f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}"
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dest))
+    except OSError as exc:
+        return {"ok": False, "message": f"删除失败：{exc}"}
+    return {"ok": True, "moved_to": str(dest)}
+
+
 def gallery() -> list[dict]:
     """Installed pets with an idle-frame thumbnail, for the UI home view.
 
