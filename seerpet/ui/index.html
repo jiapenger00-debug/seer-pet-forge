@@ -53,7 +53,9 @@
   /* gallery */
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; }
   .card { background:#12131a; border:1px solid #2c2f3a; border-radius:10px; padding:10px;
-          display:flex; flex-direction:column; gap:6px; }
+          display:flex; flex-direction:column; gap:6px; cursor:pointer;
+          transition:border-color .12s, transform .12s; }
+  .card:hover { border-color:#3b6ef5; transform:translateY(-2px); }
   .card.on { border-color:#3b6ef5; box-shadow:0 0 0 1px #3b6ef5 inset; }
   .card img { width:192px; height:208px; object-fit:contain; background:#0f1014; border:0;
               border-radius:6px; align-self:center; }
@@ -147,7 +149,7 @@
 <script>
 const $ = s => document.querySelector(s);
 const api = () => window.pywebview.api;
-let polling = null;
+let polling = null, lastActive = '';
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on'));
@@ -173,17 +175,28 @@ async function loadGallery() {
   const g = await api().gallery();
   const grid = $('#grid');
   grid.innerHTML = '';
-  $('#home-count').textContent = `已装 ${g.pets.length} 只。当前激活：${g.active || '未知'}`;
+  lastActive = g.active || '';
+  $('#home-count').textContent = `已装 ${g.pets.length} 只。当前激活：${g.active || '未知'}。点卡片直接切换`;
   g.pets.forEach(p => {
     const d = document.createElement('div');
     d.className = 'card' + (p.slug === g.active ? ' on' : '');
+    d.title = p.slug === g.active ? '当前桌宠' : '点击切换为当前桌宠';
     d.innerHTML =
       (p.thumb ? `<img src="${p.thumb}" alt="">` : `<div class="ph"><b>无缩略图</b></div>`) +
       `<div class="nm">${p.name}${p.slug === g.active ? '<span class="tag">当前</span>' : ''}</div>` +
       `<div class="ds">${p.slug}</div>` +
       (p.description ? `<div class="ds">${p.description}</div>` : '');
+    d.onclick = () => selectPet(p.slug, p.name);
     grid.appendChild(d);
   });
+}
+
+async function selectPet(slug, name) {
+  if (slug === lastActive) return;
+  log(`▶ 切换到 ${name}（${slug}）…`);
+  const r = await api().select_pet(slug);
+  log(r.ok ? `✓ 已切到 ${name}，Hermes 桌面已更新` : '✗ ' + r.message);
+  await loadGallery();
 }
 
 async function refresh() {

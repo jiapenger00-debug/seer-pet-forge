@@ -85,6 +85,19 @@ def _select(slug: str) -> str:
     return (p.stdout or p.stderr or "").strip()
 
 
+def select(slug: str) -> dict:
+    """Activate an already-installed pet. Returns {ok, message}.
+
+    Goes through the Hermes CLI rather than editing config.yaml, so the
+    client picks the change up the same way it does from the settings UI.
+    """
+    if slug not in installed():
+        return {"ok": False, "message": f"没装这只：{slug}"}
+    msg = _select(slug)
+    ok = "active pet set" in msg or "display.pet.slug" in msg
+    return {"ok": ok, "message": msg}
+
+
 def doctor() -> str:
     exe = config.hermes_cli()
     if not exe:

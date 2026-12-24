@@ -198,6 +198,12 @@ class Api:
     def gallery(self) -> dict:
         return {"pets": install.gallery(), "active": _active_slug()}
 
+    def select_pet(self, slug: str) -> dict:
+        """Switch the desktop pet from a gallery card click."""
+        out = install.select(slug)
+        self._say(f"{'✓' if out['ok'] else '✗'} 切换 {slug}：{out['message']}")
+        return {**out, "active": _active_slug()}
+
     def env(self) -> dict:
         from .. import swf
         ok, msg = swf.available()
