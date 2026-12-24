@@ -14,7 +14,7 @@ import threading
 import traceback
 from pathlib import Path
 
-from .. import config, install, pipeline, plan as plan_mod, verify
+from .. import config, install, pipeline, plan as plan_mod, rotation, verify
 
 _HTML = Path(__file__).with_name("index.html")
 
@@ -201,8 +201,15 @@ class Api:
     def select_pet(self, slug: str) -> dict:
         """Switch the desktop pet from a gallery card click."""
         out = install.select(slug)
-        self._say(f"{'✓' if out['ok'] else '✗'} 切换 {slug}：{out['message']}")
         return {**out, "active": _active_slug()}
+
+    def rotation(self) -> dict:
+        return rotation.status()
+
+    def set_rotation(self, paused: bool) -> dict:
+        # No _say() here: the page logs the result itself, and a buffered line
+        # would surface later on the next poll.
+        return rotation.set_paused(bool(paused))
 
     def env(self) -> dict:
         from .. import swf

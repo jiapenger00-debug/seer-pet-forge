@@ -93,6 +93,10 @@
 
     <div class="panel on" id="home">
       <div class="hint" id="home-count">读取中…</div>
+      <div class="bar">
+        <button id="rot-toggle" class="ghost">自动轮换：读取中…</button>
+        <span id="rot-info" class="hint"></span>
+      </div>
       <div class="grid" id="grid"></div>
     </div>
 
@@ -149,7 +153,7 @@
 <script>
 const $ = s => document.querySelector(s);
 const api = () => window.pywebview.api;
-let polling = null, lastActive = '';
+let polling = null, lastActive = '', lastRotPaused = false;
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on'));
@@ -198,6 +202,32 @@ async function selectPet(slug, name) {
   log(r.ok ? `✓ 已切到 ${name}，Hermes 桌面已更新` : '✗ ' + r.message);
   await loadGallery();
 }
+
+async function loadRotation() {
+  const r = await api().rotation();
+  const btn = $('#rot-toggle');
+  if (!r.available) {
+    btn.textContent = '自动轮换：未安装';
+    btn.disabled = true;
+    $('#rot-info').textContent = '没找到 pet_rotate.py';
+    return;
+  }
+  btn.disabled = false;
+  lastRotPaused = r.paused;
+  btn.textContent = r.paused ? '自动轮换：已暂停（点此恢复）' : '自动轮换：开（点此暂停）';
+  const parts = [`每 ${r.interval_min}–${r.interval_max} 分钟换一只`];
+  if (r.paused) parts.push('已暂停，桌宠不会自己换');
+  else if (r.next_in_minutes != null) parts.push(`下次约 ${r.next_in_minutes} 分钟后`);
+  if (r.last_from && r.last_to) parts.push(`上次 ${r.last_from} → ${r.last_to}`);
+  $('#rot-info').textContent = parts.join(' · ');
+}
+
+$('#rot-toggle').onclick = async () => {
+  const r = await api().set_rotation(!lastRotPaused);
+  log(r.paused ? '⏸ 已暂停自动轮换，桌宠不会自己换'
+               : `▶ 已恢复自动轮换（每 ${r.interval_min}–${r.interval_max} 分钟）`);
+  await loadRotation();
+};
 
 async function refresh() {
   const s = await api().state();
@@ -320,6 +350,7 @@ window.addEventListener('pywebviewready', async () => {
     `ffdec：${e.ffdec ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'} ${e.ffdec_msg}<br>` +
     `资源包：${e.resource}<br>Hermes：${e.hermes}`;
   await loadGallery();
+  await loadRotation();
 });
 </script>
 </body>
