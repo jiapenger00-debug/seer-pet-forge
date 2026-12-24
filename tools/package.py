@@ -56,6 +56,7 @@ def main() -> int:
         "--add-data", f"{ROOT / 'seerpet' / 'ui' / 'index.html'}"
                       f"{';' if sys.platform == 'win32' else ':'}seerpet/ui",
         "--collect-all", "webview",
+        "--icon", str(ROOT / "assets" / "icon.ico"),
         "--hidden-import", "pypinyin",
         "--hidden-import", "seerpet",
         "--hidden-import", "seerpet.ui",
