@@ -33,12 +33,18 @@ class Api:
         self.stage = "idle"
         self.done = False
         self.error = ""
+        self.progress = 0.0
+        self.label = ""
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ helpers --
     def _say(self, msg: str) -> None:
         with self._lock:
             self.log.append(msg)
+
+    def _mark(self, pct: float, label: str) -> None:
+        with self._lock:
+            self.progress, self.label = float(pct), label
 
     def _run(self, fn, *a, **kw):
         self.done = False
@@ -68,34 +74,49 @@ class Api:
         return {"ok": True}
 
     def _full(self, query: str, with_fx: bool) -> None:
+        self._mark(2, "解析名字")
         job = pipeline.new_job(query)
         self.job = job
         self._say(job.log[-1])
         if not with_fx:
             import shutil
             shutil.rmtree(job.paths["final"], ignore_errors=True)
+        self._mark(6, "抓素材")
         pipeline.stage_fetch(job); self._say(job.log[-1])
+        self._mark(12, "导出动画（ffdec）")
         pipeline.stage_export(job); self._say(job.log[-1])
+        self._mark(25, "分组画像")
         groups = pipeline.stage_analyze(job); self._say(job.log[-1])
+        self._mark(35, "自动方案")
         pipeline.stage_plan(job, groups)
         for line in job.log[-6:]:
             self._say(line)
+        self._mark(45, "抽帧去重")
         pipeline.stage_extract(job); self._say(job.log[-1])
+        self._mark(55, "拼纯角色图集")
         pipeline.stage_build(job); self._say(job.log[-1])
         if with_fx:
-            pipeline.stage_fx(job)
-            for line in job.log[-2:]:
-                self._say(line)
+            def fx_progress(msg: str, frac: float) -> None:
+                self._say(msg)
+                self._mark(55 + 30 * frac, msg)
+            pipeline.stage_fx(job, progress=fx_progress)
+            self._say(job.log[-1])
+            self._mark(90, "合成特效")
             pipeline.stage_paint(job); self._say(job.log[-1])
+        self._mark(95, "验收")
         rep = pipeline.stage_verify(job)
         self._say(verify.format_report(rep))
+        self._mark(98, "出预览")
         pipeline.stage_preview(job); self._say(job.log[-1])
+        self._mark(100, "完成")
 
     def poll(self) -> dict:
         with self._lock:
             lines = list(self.log)
             self.log.clear()
-        return {"stage": self.stage, "done": self.done, "error": self.error, "lines": lines}
+            progress, label = self.progress, self.label
+        return {"stage": self.stage, "done": self.done, "error": self.error,
+                "lines": lines, "progress": progress, "label": label}
 
     def state(self) -> dict:
         job = self.job
@@ -162,12 +183,18 @@ class Api:
         return {"ok": True}
 
     def _rebuild_from_plan(self, job, plan: dict) -> None:
+        self._mark(45, "抽帧去重")
         pipeline.stage_extract(job, plan); self._say(job.log[-1])
+        self._mark(55, "拼纯角色图集")
         pipeline.stage_build(job); self._say(job.log[-1])
         if job.paths["recipe"].exists():
+            self._mark(90, "合成特效")
             pipeline.stage_paint(job); self._say(job.log[-1])
+        self._mark(95, "验收")
         self._say(verify.format_report(pipeline.stage_verify(job)))
+        self._mark(98, "出预览")
         pipeline.stage_preview(job); self._say(job.log[-1])
+        self._mark(100, "完成")
 
     def apply_recipe(self, recipe: dict) -> dict:
         job = self.job
@@ -181,9 +208,13 @@ class Api:
         return {"ok": True}
 
     def _repaint(self, job, recipe: dict) -> None:
+        self._mark(90, "合成特效")
         pipeline.stage_paint(job, recipe); self._say(job.log[-1])
+        self._mark(95, "验收")
         self._say(verify.format_report(pipeline.stage_verify(job)))
+        self._mark(98, "出预览")
         pipeline.stage_preview(job); self._say(job.log[-1])
+        self._mark(100, "完成")
 
     def install_pet(self, select: bool = True) -> dict:
         job = self.job

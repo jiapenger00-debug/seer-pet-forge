@@ -9,6 +9,7 @@ ffdec only accepts ASCII paths, so callers must hand it ASCII in/out dirs.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 from . import config
@@ -27,6 +28,17 @@ def available() -> tuple[bool, str]:
     return True, f"{java} + {jar}"
 
 
+def _no_window() -> dict:
+    """Keep child consoles off screen.
+
+    Without this, every ffdec call pops a black console window — users read
+    that as "the app hung" while it is actually working.
+    """
+    if sys.platform == "win32":
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    return {}
+
+
 def _run(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     java, jar = config.java_exe(), config.ffdec_jar()
     if not java or not jar:
@@ -35,7 +47,7 @@ def _run(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     # ffdec writes its console output in the Windows ANSI codepage (GBK on a
     # zh-CN machine), so decoding as strict UTF-8 kills the reader thread.
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                          encoding="utf-8", errors="replace")
+                          encoding="utf-8", errors="replace", **_no_window())
 
 
 def export_sprites(swf: Path, outdir: Path, timeout: int = 600) -> list[str]:

@@ -125,19 +125,35 @@ def stage_build(job: Job, flip: bool = True, jump_scale: float = 0.85) -> Path:
     return sheet
 
 
-def stage_fx(job: Job, skill_limit: int = 12) -> dict:
-    """Fetch the pet's own skills, screen them, and write an editable recipe."""
+SKILL_TAIL = 10          # 取技能栏靠后的 10 个（靠前的是拍打/鸣叫这类通用填充技能）
+
+
+def stage_fx(job: Job, skill_limit: int = SKILL_TAIL, progress=None) -> dict:
+    """Fetch the pet's own skills, screen them, and write an editable recipe.
+
+    Only the LAST `skill_limit` skills of the skill bar are used: the early
+    ones are generic filler shared by most pets, the late ones are the pet's
+    signature effects.
+    """
     p = job.paths
     skills = resolve.skills(job.pid)
-    job.say(f"BWIKI 技能表：{len(skills)} 个")
-    effects = fx.fetch_skills(job.pid, skills, p["skills"], limit=skill_limit,
-                              progress=job.say)
+    picked = skills[-skill_limit:] if len(skills) > skill_limit else skills
+    job.say(f"BWIKI 技能表 {len(skills)} 个 → 取靠后的 {len(picked)} 个："
+            + "、".join(f"{s['id']} {s.get('name', '')}" for s in picked))
+
+    def cb(msg: str, frac: float) -> None:
+        job.say(msg)
+        if progress:
+            progress(msg, frac)
+
+    effects = fx.fetch_skills(job.pid, picked, p["skills"], progress=cb)
     p["effects"].write_text(json.dumps(effects, ensure_ascii=False, indent=2),
                             encoding="utf-8")
     recipe = fx.auto_recipe(effects)
     fx.save_recipe(recipe, p["recipe"])
     job.say(f"可用特效 {len(effects)} 个；recipe 已生成（可改）")
-    return {"skills": len(skills), "effects": effects, "recipe": recipe}
+    return {"skills": len(skills), "picked": [s["id"] for s in picked],
+            "effects": effects, "recipe": recipe}
 
 
 def stage_paint(job: Job, recipe: dict | None = None) -> Path:

@@ -7,7 +7,8 @@
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;
-         background:#16171c; color:#e6e6ea; }
+         background:#16171c; color:#e6e6ea;
+         display:flex; flex-direction:column; height:100vh; }
   header { padding:14px 20px; background:#1e2028; border-bottom:1px solid #2c2f3a;
            display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   h1 { font-size:16px; margin:0 12px 0 0; font-weight:600; }
@@ -18,7 +19,12 @@
   button.ghost { background:#2a2d38; }
   button:disabled { opacity:.45; cursor:not-allowed; }
   label { display:flex; align-items:center; gap:6px; color:#b8bcc8; }
-  main { display:grid; grid-template-columns: 340px 1fr; gap:0; height:calc(100vh - 61px); }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:0; flex:1; min-height:0; }
+  #prog { flex-basis:100%; display:none; align-items:center; gap:10px; margin-top:8px; }
+  #prog-track { flex:1; height:6px; background:#2c2f3a; border-radius:3px; overflow:hidden; }
+  #prog-fill { height:100%; width:0; background:#3b6ef5; transition:width .25s; }
+  #prog-label { font-size:12px; color:#8d93a6; min-width:200px; text-align:right;
+                white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #left { border-right:1px solid #2c2f3a; display:flex; flex-direction:column; }
   #log { flex:1; overflow:auto; padding:12px; font:12px/1.6 ui-monospace,Consolas,monospace;
          white-space:pre-wrap; color:#c9cede; background:#12131a; }
@@ -72,6 +78,10 @@
   <label><input id="fx" type="checkbox" checked> 加技能特效</label>
   <button id="go">开始</button>
   <span id="status" class="hint"></span>
+  <div id="prog">
+    <div id="prog-track"><div id="prog-fill"></div></div>
+    <span id="prog-label"></span>
+  </div>
 </header>
 
 <main>
@@ -173,6 +183,14 @@ function setImg(id, ph, src) {
   const img = $('#' + id), box = $('#' + ph);
   if (src) { img.src = src; img.hidden = false; box.hidden = true; }
   else { img.hidden = true; box.hidden = false; }
+}
+
+function setProgress(p, label) {
+  const el = $('#prog');
+  if (p == null) { el.style.display = 'none'; return; }
+  el.style.display = 'flex';
+  $('#prog-fill').style.width = Math.max(0, Math.min(100, p)) + '%';
+  $('#prog-label').textContent = `${Math.round(p)}%  ${label || ''}`;
 }
 
 async function loadGallery() {
@@ -298,12 +316,14 @@ function readPlan() {
 async function poll() {
   const r = await api().poll();
   (r.lines || []).forEach(log);
+  setProgress(r.progress, r.label);
   if (r.done) {
     clearInterval(polling); polling = null;
     $('#go').disabled = false;
     log(r.error ? '✗ 失败' : '✓ 完成');
     await refresh();
     await loadGallery();
+    setTimeout(() => setProgress(null), 2500);
   }
 }
 
@@ -313,6 +333,7 @@ $('#go').onclick = async () => {
   $('#log').textContent = '';
   $('#go').disabled = true;
   log('▶ ' + q);
+  setProgress(0, '准备中');
   const r = await api().start(q, $('#fx').checked);
   if (!r.ok) { log('✗ ' + r.error); $('#go').disabled = false; return; }
   polling = setInterval(poll, 600);

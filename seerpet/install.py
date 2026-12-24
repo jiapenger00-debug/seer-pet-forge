@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from . import config
+from .swf import _no_window
 
 
 def slugify(name: str, pid: int) -> str:
@@ -79,7 +80,7 @@ def _select(slug: str) -> str:
     try:
         p = subprocess.run([str(exe), "pets", "select", slug],
                            env=env, capture_output=True, text=True, timeout=120,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace", **_no_window())
     except Exception as exc:
         return f"激活失败：{type(exc).__name__}: {exc}"
     return (p.stdout or p.stderr or "").strip()
@@ -105,7 +106,7 @@ def doctor() -> str:
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     p = subprocess.run([str(exe), "pets", "doctor"], env=env,
                        capture_output=True, text=True, timeout=120,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", **_no_window())
     return (p.stdout or p.stderr or "").strip()
 
 

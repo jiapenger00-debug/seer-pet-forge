@@ -231,16 +231,23 @@ def apply(base_sheet: Path, recipe: dict, fx_root: Path, outdir: Path) -> Path:
 
 # ---------------------------------------------------------- skill fetch ----
 def fetch_skills(pid: int, skills: list[dict], workdir: Path,
-                 limit: int = 12, progress=None) -> list[dict]:
+                 limit: int | None = None, progress=None) -> list[dict]:
     """Download, export and screen a pet's own skill effects.
 
     Only the pet's own skills are used — never another species' effect.
+
+    `skills` is expected to be already narrowed to the ones we want: the
+    pipeline passes the LAST 10 of the skill bar, because the early skills are
+    generic filler (拍打 / 鸣叫 / 泡沫) and the late ones carry the pet's
+    signature effects. Pass `limit` only to further truncate.
     """
     out = []
     workdir = Path(workdir)
-    for i, sk in enumerate(skills[:limit]):
+    picked = skills if limit is None else skills[:limit]
+    total = max(1, len(picked))
+    for i, sk in enumerate(picked):
         if progress:
-            progress(f"技能 {sk['id']} {sk.get('name', '')} ({i + 1}/{min(limit, len(skills))})")
+            progress(f"技能 {sk['id']} {sk.get('name', '')} ({i + 1}/{total})", i / total)
         got = sources.fetch_skill(sk["id"], workdir)
         if not got:
             continue
