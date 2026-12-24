@@ -8,8 +8,27 @@
 |---|---|
 | 核心流水线（resolve → export → analyze → plan → build → fx → verify → install） | ✅ 实测跑通（164 全流程，验收 ✓ 通过） |
 | 命令行 `python -m seerpet make <名字或id>` | ✅ 实测 |
-| pywebview 界面 | ✅ 代码完成，进程能起来；**窗口渲染未做目视确认**（当时机器锁屏） |
-| 内嵌 JRE / 打包 exe | ⬜ 未做（jlink 最小 JRE 已验证可行，50 MB） |
+| pywebview 界面 | ✅ 进程能起来；**窗口渲染未做目视确认**（当时机器锁屏） |
+| 内嵌 JRE + ffdec | ✅ 实测（jlink 52 MB + ffdec 27 MB，冻结 exe 内跑通导出） |
+| 打包 exe | ✅ `dist/SeerPetForge/SeerPetForge.exe`（GUI，159 MB 文件夹）、`dist/seerpet/seerpet.exe`（命令行） |
+
+## 打包
+
+```bash
+.venv/Scripts/python.exe -m pip install pyinstaller
+.venv/Scripts/python.exe tools/build_jre.py     # 内嵌 JRE + ffdec → tools/
+.venv/Scripts/python.exe tools/package.py       # GUI 版 → dist/SeerPetForge/
+.venv/Scripts/python.exe tools/package.py --cli # 命令行版 → dist/seerpet/
+```
+
+产物是**文件夹**（onedir），不是单文件：内嵌运行时 77 MB，onefile 每次启动都要解压一遍。
+
+打包时踩过的三个坑，都已修在代码里：
+
+1. ffdec **不是单 jar**，必须连 `lib/`（20 MB 依赖）和 `flashlib/` 一起带，否则 `NoClassDefFoundError: Timelined`。
+2. PyInstaller 把入口当顶层脚本跑，**相对导入失效** → 用 `tools/entry_*.py` 绝对导入入口。
+3. 冻结 exe 在中文 Windows 的 **GBK 控制台**打印 `✓`/中文会 `UnicodeEncodeError` → 强制 UTF-8。
+
 
 ## 快速开始
 
