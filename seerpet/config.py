@@ -27,7 +27,19 @@ PLAN_STATES = ["idle", "waving", "failed", "waiting", "running", "review"]
 DESKTOP_MAP = {"toolRunning": 7, "reasoning": 8, "busy": 7}
 
 # ---------------------------------------------------------------- paths ----
-APP_DIR = Path(__file__).resolve().parent.parent
+def _app_dir() -> Path:
+    """Project root in a source run, the PyInstaller bundle root when frozen.
+
+    PyInstaller unpacks --add-data into sys._MEIPASS, so the bundled JRE and
+    ffdec are found there; using __file__ alone would point at a path that does
+    not exist inside the frozen exe.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    return Path(__file__).resolve().parent.parent
+
+
+APP_DIR = _app_dir()
 BUNDLED_TOOLS = APP_DIR / "tools"
 
 
@@ -84,7 +96,7 @@ def java_exe() -> Path | None:
 
 
 def ffdec_jar() -> Path | None:
-    for cand in (BUNDLED_TOOLS / "ffdec.jar",
+    for cand in (BUNDLED_TOOLS / "ffdec" / "ffdec.jar",
                  Path("D:/video/seer_pets/tools/ffdec/ffdec.jar")):
         if cand.exists():
             return cand

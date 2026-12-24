@@ -78,7 +78,8 @@ def _select(slug: str) -> str:
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     try:
         p = subprocess.run([str(exe), "pets", "select", slug],
-                           env=env, capture_output=True, text=True, timeout=120)
+                           env=env, capture_output=True, text=True, timeout=120,
+                           encoding="utf-8", errors="replace")
     except Exception as exc:
         return f"激活失败：{type(exc).__name__}: {exc}"
     return (p.stdout or p.stderr or "").strip()
@@ -90,7 +91,8 @@ def doctor() -> str:
         return "找不到 hermes.exe"
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     p = subprocess.run([str(exe), "pets", "doctor"], env=env,
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, timeout=120,
+                       encoding="utf-8", errors="replace")
     return (p.stdout or p.stderr or "").strip()
 
 

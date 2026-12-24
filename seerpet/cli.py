@@ -96,6 +96,13 @@ def cmd_doctor(args) -> int:
 
 
 def main(argv=None) -> int:
+    # A frozen exe on a zh-CN machine writes to a GBK console, where "✓" and
+    # Chinese text blow up with UnicodeEncodeError. Force UTF-8 with replacement.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(prog="seerpet", description="赛尔号精灵 → Hermes 桌宠")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
