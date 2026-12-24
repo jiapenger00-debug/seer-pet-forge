@@ -35,6 +35,17 @@ def slugify(name: str, pid: int) -> str:
     return s or f"seer{pid}"
 
 
+def backup_dir() -> Path:
+    """Where install backups go. Deliberately OUTSIDE pets/: a backup sitting
+    inside pets/ has a pet.json, so Hermes and the rotation script would list
+    it as a real pet (that is how 魔焰猩猩's backup showed up as pet #24)."""
+    return config.hermes_home() / "pets_backup"
+
+
+def _is_pet_dir(p: Path) -> bool:
+    return p.is_dir() and (p / "pet.json").exists() and ".bak-" not in p.name
+
+
 def install(sheet_dir: Path, slug: str, display_name: str, description: str,
             select: bool = False, backup: bool = True) -> dict:
     """Copy a finished pet package into <HERMES_HOME>/pets/<slug>/.
@@ -46,11 +57,12 @@ def install(sheet_dir: Path, slug: str, display_name: str, description: str,
     if not src_sheet.exists():
         raise FileNotFoundError(src_sheet)
     dest = config.pets_dir() / slug
-    backup_dir = None
+    backup_path = None
     if dest.exists() and backup:
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        backup_dir = dest.parent / f"{slug}.bak-{stamp}"
-        shutil.copytree(dest, backup_dir)
+        backup_path = backup_dir() / f"{slug}-{stamp}"
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(dest, backup_path)
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src_sheet, dest / "spritesheet.webp")
     (dest / "pet.json").write_text(
@@ -63,7 +75,7 @@ def install(sheet_dir: Path, slug: str, display_name: str, description: str,
         if p.exists():
             shutil.copyfile(p, dest / extra)
 
-    out = {"dir": str(dest), "backup": str(backup_dir) if backup_dir else None,
+    out = {"dir": str(dest), "backup": str(backup_path) if backup_path else None,
            "selected": False, "message": ""}
     if select:
         out["message"] = _select(slug)
@@ -114,8 +126,7 @@ def installed() -> list[str]:
     d = config.pets_dir()
     if not d.is_dir():
         return []
-    return sorted(p.name for p in d.iterdir()
-                  if p.is_dir() and (p / "pet.json").exists())
+    return sorted(p.name for p in d.iterdir() if _is_pet_dir(p))
 
 
 def active_slug() -> str:
@@ -187,6 +198,8 @@ def gallery() -> list[dict]:
         meta_p = p / "pet.json"
         sheet = p / "spritesheet.webp"
         if not (p.is_dir() and meta_p.exists() and sheet.exists()):
+            continue
+        if ".bak-" in p.name:            # a stray backup, not a pet
             continue
         try:
             meta = json.loads(meta_p.read_text(encoding="utf-8"))
