@@ -86,13 +86,21 @@ def cmd_ui(args) -> int:
 
 
 def cmd_doctor(args) -> int:
-    ok, msg = __import__("seerpet.swf", fromlist=["available"]).available()
+    from seerpet import swf
+    ok, msg = swf.available()
     print(f"ffdec: {'✓' if ok else '✗'} {msg}")
-    print(f"资源包: {config.resource_root() or '未找到（走线上回退）'}")
+    if not ok:
+        print("    → 跑 python -m seerpet setup 自动下载 FFDec + JRE")
+    print(f"资源包: {config.resource_root() or '未设置 SEERPET_RESOURCE（走线上镜像）'}")
     print(f"Hermes: {config.hermes_home()}")
     print(f"已装桌宠: {len(install.installed())} 只")
     print(install.doctor())
     return 0
+
+
+def cmd_setup(args) -> int:
+    from . import deps
+    return deps.ensure(force=args.force)
 
 
 def main(argv=None) -> int:
@@ -141,6 +149,10 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("doctor", help="环境自检")
     s.set_defaults(func=cmd_doctor)
+
+    s = sub.add_parser("setup", help="下载运行时依赖（FFDec + JRE）到 tools/")
+    s.add_argument("--force", action="store_true", help="已存在也重新下载")
+    s.set_defaults(func=cmd_setup)
 
     s = sub.add_parser("ui", help="打开图形界面")
     s.set_defaults(func=cmd_ui)

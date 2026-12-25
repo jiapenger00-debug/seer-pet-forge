@@ -22,12 +22,11 @@ sys.path.insert(0, str(ROOT))
 from seerpet.config import JRE_MODULES  # noqa: E402
 
 TOOLS = ROOT / "tools"
+# only well-known JDK install roots — no machine-specific paths
 JDK_CANDIDATES = [
-    Path("D:/video/seer_pets/tools/jdk/jdk-21.0.13.1+2"),
     Path("C:/Program Files/Java"),
-]
-FFDEC_CANDIDATES = [
-    Path("D:/video/seer_pets/tools/ffdec"),
+    Path("/usr/lib/jvm"),
+    Path("/Library/Java/JavaVirtualMachines"),
 ]
 # ffdec is NOT a single jar: it needs lib/ (20 MB of dependency jars, including
 # ffdec_lib.jar) and flashlib/ next to it. Copying only ffdec.jar gives
@@ -56,17 +55,19 @@ def find_jdk(explicit: str | None) -> Path | None:
 
 
 def find_ffdec(explicit: str | None) -> Path | None:
-    """Return the ffdec *directory* (jar + lib/ + flashlib/)."""
+    """Return the ffdec *directory* (jar + lib/ + flashlib/).
+
+    `python -m seerpet setup` already puts one in tools/ffdec; --ffdec or
+    $SEERPET_FFDEC point elsewhere.
+    """
     if explicit:
         p = Path(explicit)
         if (p / "ffdec.jar").exists():
             return p
         if p.name == "ffdec.jar" and p.parent.exists():
             return p.parent
-    for cand in FFDEC_CANDIDATES:
-        if (cand / "ffdec.jar").exists():
-            return cand
-    return None
+    from seerpet import config                     # config already knows the env var
+    return config.ffdec_dir()
 
 
 def main() -> int:

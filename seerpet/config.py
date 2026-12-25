@@ -6,6 +6,7 @@ package never hardcodes a path.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -71,36 +72,64 @@ def workspace() -> Path:
 
 
 def resource_root() -> Path | None:
-    """Local seer resource pack, if present.
+    """Local seer resource pack, if the user pointed SEERPET_RESOURCE at one.
 
-    Override with SEERPET_RESOURCE. Returns None when nothing is configured or
-    the directory does not exist, so callers fall back to the online mirror.
+    Nothing is hardcoded: the repo ships no game assets, and leaving the
+    variable unset makes every fetch go to the online mirror (see
+    `sources.fetch_pet`). Set it only if you keep a local unpack of
+    serverFile/resource — it is then preferred over the network.
     """
-    cand = _env_path("SEERPET_RESOURCE", Path("D:/seer资源/serverFile/resource"))
-    return cand if cand.is_dir() else None
+    v = os.environ.get("SEERPET_RESOURCE")
+    if not v:
+        return None
+    p = Path(v)
+    return p if p.is_dir() else None
 
 
 # ------------------------------------------------------------- ffdec/jre ----
+def _java_name() -> str:
+    return "java.exe" if sys.platform == "win32" else "java"
+
+
 def java_exe() -> Path | None:
-    """Prefer the bundled jlink JRE, then SEERPET_JAVA, then PATH."""
-    bundled = BUNDLED_TOOLS / "jre" / "bin" / ("java.exe" if sys.platform == "win32" else "java")
+    """Bundled JRE → $SEERPET_JAVA → $JAVA_HOME → java on PATH."""
+    bundled = BUNDLED_TOOLS / "jre" / "bin" / _java_name()
     if bundled.exists():
         return bundled
     env = os.environ.get("SEERPET_JAVA")
     if env and Path(env).exists():
         return Path(env)
-    for cand in (r"D:/video/seer_pets/tools/jdk/jdk-21.0.13.1+2/bin/java.exe",):
-        if Path(cand).exists():
-            return Path(cand)
+    home = os.environ.get("JAVA_HOME")
+    if home:
+        cand = Path(home) / "bin" / _java_name()
+        if cand.is_file():
+            return cand
+    hit = shutil.which("java")
+    return Path(hit) if hit else None
+
+
+def ffdec_dir() -> Path | None:
+    """Directory holding ffdec.jar (+ its lib/ and flashlib/) if we can find one.
+
+    `python -m seerpet setup` drops a copy in tools/ffdec; SEERPET_FFDEC may
+    point at another unpack (directory or the jar itself).
+    """
+    bundled = BUNDLED_TOOLS / "ffdec"
+    if (bundled / "ffdec.jar").exists():
+        return bundled
+    env = os.environ.get("SEERPET_FFDEC")
+    if env:
+        p = Path(env)
+        if p.is_file() and p.name.lower() == "ffdec.jar":
+            return p.parent
+        if (p / "ffdec.jar").exists():
+            return p
     return None
 
 
 def ffdec_jar() -> Path | None:
-    for cand in (BUNDLED_TOOLS / "ffdec" / "ffdec.jar",
-                 Path("D:/video/seer_pets/tools/ffdec/ffdec.jar")):
-        if cand.exists():
-            return cand
-    return None
+    d = ffdec_dir()
+    return d / "ffdec.jar" if d else None
 
 
 def hermes_cli() -> Path | None:

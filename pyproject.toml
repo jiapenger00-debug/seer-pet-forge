@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seerpet"
+version = "0.1.0"
+description = "Turn a Seer (赛尔号) sprite into a Hermes desktop pet, end to end"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "pywebview>=6.0",
+    "pillow>=10.0",
+    "numpy>=1.26",
+    "pypinyin>=0.50",
+]
+
+[project.scripts]
+seerpet = "seerpet.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["seerpet*"]
+
+[tool.setuptools.package-data]
+"seerpet.ui" = ["index.html"]
