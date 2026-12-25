@@ -1,5 +1,7 @@
 # Seer Pet Forge
 
+**English** | [简体中文](README.zh-CN.md)
+
 Turn a Seer (赛尔号) sprite into a **Hermes desktop pet**.
 
 Give it a pet name or id — it fetches the pet's SWF, exports every animation group with
@@ -168,20 +170,4 @@ raises `UnicodeEncodeError` (stdout is forced to UTF-8).
 
 ---
 
-## 中文速览
-
-输入赛尔号精灵的名字或 id，端到端产出一只 **Hermes 桌宠**（8×9 格 192×208 图集 + 预览 + 验收报告），
-并可一键安装激活。
-
-```bash
-python -m seerpet setup        # 首次：下载 FFDec + JRE 到 tools/
-python -m seerpet make 2000    # 全流程，停在预览
-python -m seerpet make 索伦森 --install --select
-python -m seerpet ui           # 图形界面
-```
-
-- 精灵/技能 SWF 默认从官网镜像现拉；有本地资源包就设 `SEERPET_RESOURCE` 指向它。
-- 没装 Hermes 也能用，只是 `--install` 那步会跳过（图集、预览、报告照出）。
-- 自动选组是启发式的：看 `contact.png`，不满意就改 `plan.json`。
-- 两条硬规则：特效永远在角色下层（验收里角色像素改动必须为 0）；特效用固定裁切框，不逐帧适配。
-- 打包好的 Windows exe 在 Releases，不用装 Python。
+简体中文完整说明：[README.zh-CN.md](README.zh-CN.md)
