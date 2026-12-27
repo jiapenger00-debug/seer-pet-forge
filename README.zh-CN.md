@@ -63,6 +63,7 @@ python -m venv .venv
 | `verify <workdir>` | 对一个已构建的工作目录重新验收 |
 | `install <query>` | 安装一个已构建的工作目录 |
 | `setup` | 把 FFDec + JRE 下载到 `tools/`（`--force` 强制重下） |
+| `ai <query>` | **AI 精修**：让大模型重写 `recipe.json` 再重画+验收（`--base/--model/--key` 顺便存设置） |
 | `doctor` | 检查 ffdec / 资源包 / Hermes |
 | `ui` | pywebview 桌面界面 |
 
@@ -104,6 +105,19 @@ resolve → 拉 SWF → ffdec 导出 → 分析动画组 → 出方案 → 构�
 | `preview.png`、`true_scale.png` | 九行总览 / 真实 192 × 208 尺寸 |
 | `report.json` | 验收报告 |
 
+## AI 精修（调大模型改配方）
+
+自动配方是启发式的（填充度 × 色相亲和度）。某行还是不好看时，「特效」页有一个 **✨ AI 精修** 按钮
+（命令行：`seerpet ai <query>`）：它把这只精灵的技能特效表、当前 recipe、上一次验收报告发给
+OpenAI 兼容的聊天模型，要一份更好的配方，再清洗、重画、验收。
+
+- 点一次「API 设置」填 base url / 模型 / Key 即可；DeepSeek、通义千问 compatible-mode、
+  OpenAI、本地 llama.cpp 这类兼容接口都能用。
+- Key 存在 `%LOCALAPPDATA%\seerpet\ai.json`，不进仓库；环境变量
+  `SEERPET_AI_KEY` / `SEERPET_AI_BASE` / `SEERPET_AI_MODEL` 优先。
+- 模型给什么都先夹紧再用：尺寸 ≤176px、不透明度 0.2–0.9、帧号必须真实存在、未知 group 直接丢，
+  坏答案不会弄坏图集；画完照样跑 `verify`。
+
 ## 验收
 
 `verify`（每次 `make` 结束也会跑）检查图集契约并写 `report.json`：
@@ -123,6 +137,9 @@ resolve → 拉 SWF → ffdec 导出 → 分析动画组 → 出方案 → 构�
 | `SEERPET_JAVA` | 指定 java（默认：内嵌 `tools/jre` → `JAVA_HOME` → `PATH`） |
 | `SEERPET_FFDEC` | ffdec 解压目录（或 jar 本身），默认 `tools/ffdec` |
 | `HERMES_HOME` | Hermes 数据目录（默认 `%LOCALAPPDATA%/hermes`） |
+| `SEERPET_AI_KEY` | AI 精修用的 API Key（也可以在界面里「API 设置」填一次） |
+| `SEERPET_AI_BASE` | OpenAI 兼容 base url（默认 `https://api.deepseek.com`） |
+| `SEERPET_AI_MODEL` | 模型名（默认 `deepseek-chat`） |
 
 ## 自己打包 exe
 

@@ -67,6 +67,7 @@ Then:
 | `verify <workdir>` | re-run the acceptance checks on a finished workdir |
 | `install <query>` | install an already-built workdir |
 | `setup` | download FFDec + JRE into `tools/` (`--force` to re-fetch) |
+| `ai <query>` | **AI 精修**: ask an OpenAI-compatible model to rewrite `recipe.json`, then repaint + verify (`--base/--model/--key` save the settings) |
 | `doctor` | check ffdec / resource pack / Hermes |
 | `ui` | pywebview desktop UI |
 
@@ -113,6 +114,21 @@ resolve → fetch SWF → ffdec export → analyze groups → plan → build bas
 | `preview.png`, `true_scale.png` | 9-row overview / real 192 × 208 size |
 | `report.json` | verification report |
 
+## AI polish (LLM-assisted recipe)
+
+The automatic recipe is a heuristic (fill × hue affinity). When a row still looks wrong,
+the **特效** tab has a **✨ AI 精修** button (CLI: `seerpet ai <query>`): it hands the pet's
+effect table, the current recipe and the last verify report to an OpenAI-compatible chat
+model and asks for a better one, then sanitises and repaints it.
+
+- Fill *API 设置* once (base url / model / key) — any OpenAI-compatible endpoint works
+  (DeepSeek, Qwen compatible-mode, OpenAI, a local server).
+- The key is stored in `%LOCALAPPDATA%/seerpet/ai.json`, never in the repo. Env vars
+  `SEERPET_AI_KEY` / `SEERPET_AI_BASE` / `SEERPET_AI_MODEL` override it.
+- Whatever the model answers is clamped before use: sizes ≤ 176 px, opacity 0.2–0.9,
+  frames must exist in that group, unknown groups are dropped — a bad answer cannot break
+  the atlas, and `verify` still runs afterwards.
+
 ## Verification
 
 `verify` (also run at the end of every `make`) checks the atlas contract and writes
@@ -133,6 +149,9 @@ resolve → fetch SWF → ffdec export → analyze groups → plan → build bas
 | `SEERPET_JAVA` | java executable to use (default: bundled `tools/jre`, then `JAVA_HOME`, then `PATH`) |
 | `SEERPET_FFDEC` | ffdec unpack dir (or the jar) — default `tools/ffdec` |
 | `HERMES_HOME` | Hermes data dir (default `%LOCALAPPDATA%/hermes`) |
+| `SEERPET_AI_KEY` | API key for AI 精修 (or fill it once in the UI's *API 设置*) |
+| `SEERPET_AI_BASE` | OpenAI-compatible base url (default `https://api.deepseek.com`) |
+| `SEERPET_AI_MODEL` | model name (default `deepseek-chat`) |
 
 ## Build the exe yourself
 

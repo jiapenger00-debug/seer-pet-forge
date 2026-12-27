@@ -216,6 +216,48 @@ class Api:
         pipeline.stage_preview(job); self._say(job.log[-1])
         self._mark(100, "完成")
 
+    def ai_settings(self) -> dict:
+        from .. import ai
+        s = ai.load_settings()
+        return {"base_url": s["base_url"], "model": s["model"], "has_key": bool(s.get("api_key"))}
+
+    def save_ai_settings(self, base_url: str, model: str, api_key: str = "") -> dict:
+        from .. import ai
+        s = ai.save_settings(base_url, model, api_key)
+        return {"ok": True, "base_url": s["base_url"], "model": s["model"],
+                "has_key": bool(s.get("api_key"))}
+
+    def ai_polish(self) -> dict:
+        """Ask an LLM for a better VFX recipe, then repaint / verify / preview."""
+        job = self.job
+        if not job:
+            return {"ok": False, "error": "还没有任务"}
+        from .. import ai
+        if not ai.load_settings().get("api_key"):
+            return {"ok": False, "error": "先点「API 设置」填 API Key"}
+        self.stage = "running"
+        threading.Thread(target=self._run, args=(self._ai_polish, job), daemon=True).start()
+        return {"ok": True}
+
+    def _ai_polish(self, job) -> None:
+        from .. import ai
+
+        def prog(msg: str, frac: float) -> None:
+            self._say(msg)
+            self._mark(10 + 60 * frac, msg)
+
+        out = ai.polish(job, progress=prog)
+        self._say(f"AI 精修：{len(out['recipe'])} 行 recipe 已写入")
+        for n in out.get("notes", []):
+            self._say("  注意 " + n)
+        self._mark(75, "合成特效")
+        pipeline.stage_paint(job); self._say(job.log[-1])
+        self._mark(88, "验收")
+        self._say(verify.format_report(pipeline.stage_verify(job)))
+        self._mark(96, "出预览")
+        pipeline.stage_preview(job); self._say(job.log[-1])
+        self._mark(100, "完成")
+
     def install_pet(self, select: bool = True) -> dict:
         job = self.job
         if not job:

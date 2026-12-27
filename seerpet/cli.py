@@ -103,6 +103,24 @@ def cmd_setup(args) -> int:
     return deps.ensure(force=args.force)
 
 
+def cmd_ai(args) -> int:
+    """AI 精修：让大模型重写 recipe.json，再重画+验收+出预览。"""
+    from . import ai
+    if args.key or args.base or args.model:
+        s = ai.save_settings(args.base or "", args.model or "", args.key or "")
+        print(f"已保存 AI 设置：{s['base_url']} · {s['model']} · key {'✓' if s.get('api_key') else '✗'}")
+    job = pipeline.new_job(args.query)
+    out = ai.polish(job, progress=lambda m, f=0: _say(m))
+    print(f"AI 给出 {len(out['recipe'])} 行 recipe")
+    for n in out.get("notes", []):
+        print("  注意:", n)
+    pipeline.stage_paint(job); print(job.log[-1])
+    rep = pipeline.stage_verify(job)
+    print(verify.format_report(rep))
+    pipeline.stage_preview(job); print(job.log[-1])
+    return 0 if rep.get("ok") else 1
+
+
 def main(argv=None) -> int:
     # A frozen exe on a zh-CN machine writes to a GBK console, where "✓" and
     # Chinese text blow up with UnicodeEncodeError. Force UTF-8 with replacement.
@@ -156,6 +174,13 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("ui", help="打开图形界面")
     s.set_defaults(func=cmd_ui)
+
+    s = sub.add_parser("ai", help="AI 精修：用大模型重写特效配方（需 API Key）")
+    s.add_argument("query")
+    s.add_argument("--base", help="OpenAI 兼容的 base url，如 https://api.deepseek.com")
+    s.add_argument("--model", help="模型名，如 deepseek-chat")
+    s.add_argument("--key", help="API Key（只保存在本地 ai.json，不进仓库）")
+    s.set_defaults(func=cmd_ai)
 
     args = ap.parse_args(argv)
     try:

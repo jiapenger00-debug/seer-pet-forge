@@ -76,13 +76,15 @@
          background:#3b6ef5; color:#fff; margin-left:6px; }
 
   /* confirm modal */
-  #modal { position:fixed; inset:0; background:rgba(0,0,0,.62); display:none;
+  #modal, #ai-modal { position:fixed; inset:0; background:rgba(0,0,0,.62); display:none;
            align-items:center; justify-content:center; z-index:99; }
-  #modal .box { background:#1e2028; border:1px solid #2c2f3a; border-radius:10px;
+  #modal .box, #ai-modal .box { background:#1e2028; border:1px solid #2c2f3a; border-radius:10px;
                 padding:20px 22px; max-width:440px; }
-  #modal .t { font-weight:600; margin-bottom:8px; }
-  #modal .d { color:#b8bcc8; font-size:13px; margin-bottom:14px; line-height:1.7; }
-  #modal code { background:#12131a; padding:1px 5px; border-radius:4px; }
+  #modal .t, #ai-modal .t { font-weight:600; margin-bottom:8px; }
+  #modal .d, #ai-modal .d { color:#b8bcc8; font-size:13px; margin-bottom:14px; line-height:1.7; }
+  #modal code, #ai-modal code { background:#12131a; padding:1px 5px; border-radius:4px; }
+  #ai-modal input[type=text], #ai-modal input[type=password] { width:100%; }
+  .frow { display:grid; grid-template-columns:78px 1fr; gap:8px; align-items:center; margin-bottom:8px; }
   button.danger { background:#c0392b; }
   button.danger:hover { background:#e04b3a; }
 </style>
@@ -155,6 +157,9 @@
       <textarea id="recipe" hidden></textarea>
       <div class="bar">
         <button id="apply-recipe" disabled>应用特效</button>
+        <button id="ai-polish" class="ghost" disabled title="让大模型重写这套特效配方">✨ AI 精修</button>
+        <button id="ai-cfg" class="ghost">API 设置</button>
+        <span id="ai-state" class="hint"></span>
       </div>
       <div class="hint">可用特效</div>
       <table id="effects"><thead><tr><th>技能</th><th>组</th><th>帧</th><th>得分</th></tr></thead><tbody></tbody></table>
@@ -183,6 +188,23 @@
     <div class="bar" style="justify-content:flex-end; margin:0">
       <button id="modal-no" class="ghost">取消</button>
       <button id="modal-yes" class="danger">删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="ai-modal">
+  <div class="box">
+    <div class="t">AI 精修 · 大模型接口</div>
+    <div class="d">
+      任意 OpenAI 兼容接口都行（DeepSeek、通义千问 compatible-mode、OpenAI…）。<br>
+      API Key 只存在本机 <code>seerpet/ai.json</code>，不会进 git 仓库。
+    </div>
+    <div class="frow"><span>Base URL</span><input id="ai-base" type="text" placeholder="https://api.deepseek.com"></div>
+    <div class="frow"><span>模型</span><input id="ai-model" type="text" placeholder="deepseek-chat"></div>
+    <div class="frow"><span>API Key</span><input id="ai-key" type="password" placeholder="留空 = 不修改"></div>
+    <div class="bar" style="justify-content:flex-end; margin:14px 0 0">
+      <button id="ai-cancel" class="ghost">取消</button>
+      <button id="ai-save">保存</button>
     </div>
   </div>
 </div>
@@ -320,6 +342,7 @@ async function refresh() {
   $('#recipe').hidden = !hasRecipe;
   $('#recipe').value = JSON.stringify(s.recipe || {}, null, 2);
   $('#apply-recipe').disabled = !hasRecipe;
+  $('#ai-polish').disabled = !hasRecipe;
   const tb = $('#effects tbody');
   tb.innerHTML = '';
   (s.effects || []).forEach(e => {
@@ -415,6 +438,32 @@ $('#apply-recipe').onclick = async () => {
 
 $('#reload').onclick = refresh;
 
+async function loadAiState() {
+  const s = await api().ai_settings();
+  $('#ai-state').textContent = s.has_key ? `AI：${s.model}（Key 已存）` : 'AI：未配置 Key';
+}
+
+$('#ai-cfg').onclick = async () => {
+  const s = await api().ai_settings();
+  $('#ai-base').value = s.base_url || '';
+  $('#ai-model').value = s.model || '';
+  $('#ai-key').value = '';
+  $('#ai-modal').style.display = 'flex';
+};
+$('#ai-cancel').onclick = () => { $('#ai-modal').style.display = 'none'; };
+$('#ai-save').onclick = async () => {
+  const r = await api().save_ai_settings($('#ai-base').value, $('#ai-model').value, $('#ai-key').value);
+  $('#ai-modal').style.display = 'none';
+  log(r.has_key ? `✓ AI 设置已保存：${r.base_url} · ${r.model}` : '⚠ 已保存，但 API Key 还是空的');
+  await loadAiState();
+};
+$('#ai-polish').onclick = async () => {
+  const r = await api().ai_polish();
+  if (!r.ok) { log('✗ ' + r.error); return; }
+  log('▶ AI 精修：请求模型重写配方 …');
+  if (!polling) polling = setInterval(poll, 600);
+};
+
 $('#install-btn').onclick = async () => {
   const r = await api().install_pet(true);
   $('#install-msg').textContent = r.ok ? `已装到 ${r.dir}` : '✗ ' + r.error;
@@ -429,6 +478,7 @@ window.addEventListener('pywebviewready', async () => {
     `资源包：${e.resource}<br>Hermes：${e.hermes}`;
   await loadGallery();
   await loadRotation();
+  await loadAiState();
 });
 </script>
 </body>
