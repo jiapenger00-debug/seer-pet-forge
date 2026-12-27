@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import os
 import threading
 import traceback
 from pathlib import Path
@@ -215,6 +216,33 @@ class Api:
         self._mark(98, "出预览")
         pipeline.stage_preview(job); self._say(job.log[-1])
         self._mark(100, "完成")
+
+    # ------------------------------------------------------------ resource --
+    def resource(self) -> dict:
+        cur = config.resource_root()
+        return {"path": str(cur) if cur else "", "found": bool(cur),
+                "saved": bool(config.load_user_settings().get("resource")),
+                "env": bool(os.environ.get("SEERPET_RESOURCE"))}
+
+    def save_resource(self, path: str) -> dict:
+        p = Path((path or "").strip().strip('"')) if (path or "").strip() else None
+        if p is not None:
+            if not p.exists():
+                return {"ok": False, "error": f"目录不存在：{p}"}
+            if not config.looks_like_resource(p):
+                # 允许选到上层目录（serverFile/ 或 seer资源/）
+                for sub in ("resource", "serverFile/resource", "serverFile"):
+                    if config.looks_like_resource(p / sub):
+                        p = p / sub
+                        break
+                else:
+                    return {"ok": False, "error": "这个目录不像资源包（应包含 fightResource/ 或 pet/）"}
+        try:
+            config.save_user_setting("resource", str(p) if p else "")
+        except OSError as exc:
+            return {"ok": False, "error": f"写设置失败：{exc}"}
+        cur = config.resource_root()
+        return {"ok": True, "path": str(cur) if cur else ""}
 
     def ai_settings(self) -> dict:
         from .. import ai

@@ -78,9 +78,10 @@ resolve → fetch SWF → ffdec export → analyze groups → plan → build bas
         → compose VFX → verify → install / activate
 ```
 
-- **Sources.** Pet and skill SWFs are downloaded from the public mirror
-  (`seer.61.com/resource`) on demand. If you keep a local unpack of the game resource pack,
-  point `SEERPET_RESOURCE` at it and it is preferred over the network.
+- **Sources.** A local unpack of the game resource pack is used when found: `$SEERPET_RESOURCE`,
+  else the path saved in the UI (left panel → *资源包目录…*), else auto-detection scans fixed
+  drives for `seer资源/serverFile/resource`. With none of them it downloads from the public
+  mirror (`seer.61.com/resource`) — same bytes.
 - **Planning is heuristic.** `analyze` profiles every animation group (frame count, bbox
   stability, pose IoU, whether it looks like a full body rather than a part or a close-up) and
   `plan` picks one per state. It guarantees "not a part / not an effect layer / contiguous
@@ -152,7 +153,7 @@ thinks; no code change needed.
 
 | Variable | Meaning |
 |---|---|
-| `SEERPET_RESOURCE` | local game resource pack root (optional; unset = download from the online mirror) |
+| `SEERPET_RESOURCE` | local game resource pack root (optional; auto-detected when unset, online mirror as last resort) |
 | `SEERPET_WORK` | work directory root |
 | `SEERPET_JAVA` | java executable to use (default: bundled `tools/jre`, then `JAVA_HOME`, then `PATH`) |
 | `SEERPET_FFDEC` | ffdec unpack dir (or the jar) — default `tools/ffdec` |

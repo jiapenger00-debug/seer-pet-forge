@@ -74,8 +74,9 @@ resolve → 拉 SWF → ffdec 导出 → 分析动画组 → 出方案 → 构�
         → 叠加特效 → 验收 → 安装 / 激活
 ```
 
-- **素材来源**：精灵和技能 SWF 按需从公开镜像（`seer.61.com/resource`）下载。
-  如果你本地有游戏资源包，把它指给 `SEERPET_RESOURCE`，就会优先用本地。
+- **素材来源**：有本地资源包就用本地——`SEERPET_RESOURCE` → 界面里存的路径（左栏「资源包目录…」）
+  → 自动检测（扫 C–H 盘的 `seer资源/serverFile/resource`）；都没有才走公开镜像
+  `seer.61.com/resource` 下载（内容一致）。
 - **选组是启发式的**：`analyze` 给每个动画组做画像（帧数、bbox 稳定性、姿态 IoU、
   像不像整只身体而不是零件或特写），`plan` 再按状态挑一个。它能保证「不是零件 / 不是特效层 /
   帧连续」，但判断不了这个组**语义上**是不是挥手——这就是 `contact.png` 的用处：
@@ -137,7 +138,7 @@ OpenAI 兼容的聊天模型，要一份更好的配方，再清洗、重画、�
 
 | 变量 | 含义 |
 |---|---|
-| `SEERPET_RESOURCE` | 本地游戏资源包根目录（可选，不设就走线上镜像） |
+| `SEERPET_RESOURCE` | 本地游戏资源包根目录（可选，不设则自动检测，最后才走线上镜像） |
 | `SEERPET_WORK` | 工作目录根 |
 | `SEERPET_JAVA` | 指定 java（默认：内嵌 `tools/jre` → `JAVA_HOME` → `PATH`） |
 | `SEERPET_FFDEC` | ffdec 解压目录（或 jar 本身），默认 `tools/ffdec` |

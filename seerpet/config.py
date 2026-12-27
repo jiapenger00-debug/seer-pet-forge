@@ -5,10 +5,14 @@ package never hardcodes a path.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
 from pathlib import Path
+
+_RES_CACHE: Path | None = None   # cached result of resource auto-detection
+_RES_DONE = False
 
 # ---------------------------------------------------------------- atlas ----
 CELL_W, CELL_H = 192, 208
@@ -72,18 +76,88 @@ def workspace() -> Path:
 
 
 def resource_root() -> Path | None:
-    """Local seer resource pack, if the user pointed SEERPET_RESOURCE at one.
+    """Local seer resource pack (an unpacked serverFile/resource).
 
-    Nothing is hardcoded: the repo ships no game assets, and leaving the
-    variable unset makes every fetch go to the online mirror (see
-    `sources.fetch_pet`). Set it only if you keep a local unpack of
-    serverFile/resource — it is then preferred over the network.
+    Order: $SEERPET_RESOURCE → the path saved in the UI → auto-detection.
+    Nothing ships in the repo: leaving all of them empty makes every fetch go
+    to the online mirror (see `sources.fetch_pet`). Auto-detection looks for
+    `<drive>:/seer资源/serverFile/resource` so a local pack is used without any
+    configuration.
     """
     v = os.environ.get("SEERPET_RESOURCE")
-    if not v:
-        return None
-    p = Path(v)
-    return p if p.is_dir() else None
+    if v:
+        p = Path(v)
+        return p if p.is_dir() else None
+    saved = load_user_settings().get("resource")
+    if saved:
+        p = Path(saved)
+        if looks_like_resource(p):
+            return p
+    return _detected_resource()
+
+
+def _detected_resource() -> Path | None:
+    global _RES_CACHE, _RES_DONE
+    if not _RES_DONE:
+        _RES_DONE = True
+        _RES_CACHE = detect_resource()
+        if _RES_CACHE:
+            try:
+                save_user_setting("resource", str(_RES_CACHE))
+            except OSError:
+                pass
+    return _RES_CACHE or None
+
+
+def detect_resource() -> Path | None:
+    """Find an unpacked serverFile/resource on any fixed drive."""
+    roots = [Path(f"{d}:/") for d in "CDEFGH"] + [Path.home()]
+    for root in roots:
+        for rel in (("seer资源", "serverFile", "resource"), ("seer资源", "resource"),
+                    ("seer资源", "serverFile"), ("serverFile", "resource"),
+                    ("seer资源",)):
+            try:
+                if looks_like_resource(root.joinpath(*rel)):
+                    return root.joinpath(*rel)
+            except OSError:
+                continue
+    return None
+
+
+def looks_like_resource(p: Path) -> bool:
+    """True when `p` is an unpacked resource pack (has the swf tree)."""
+    try:
+        return p.is_dir() and any((p / d).is_dir() for d in
+                                  ("fightResource", "groupFightResource", "pet"))
+    except OSError:
+        return False
+
+
+# ------------------------------------------------------------- settings ----
+def user_settings_path() -> Path:
+    """Per-user settings (resource path …); outside the repo, never committed."""
+    return workspace().parent / "settings.json"
+
+
+def load_user_settings() -> dict:
+    try:
+        return json.loads(user_settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_user_setting(key: str, value: str) -> None:
+    d = load_user_settings()
+    if value:
+        d[key] = value
+    else:
+        d.pop(key, None)
+    p = user_settings_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    global _RES_DONE
+    if key == "resource":
+        _RES_DONE = False
 
 
 # ------------------------------------------------------------- ffdec/jre ----

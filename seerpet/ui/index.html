@@ -29,6 +29,7 @@
   #log { flex:1; overflow:auto; padding:12px; font:12px/1.6 ui-monospace,Consolas,monospace;
          white-space:pre-wrap; color:#c9cede; background:#12131a; }
   #log-hint { padding:12px; font-size:12px; color:#6d7386; background:#12131a; }
+  #env-btns { padding:0 12px 12px; }
   #env { padding:10px 12px; border-top:1px solid #2c2f3a; font-size:12px; color:#8d93a6; }
   #right { overflow:auto; padding:16px 20px; }
   .tabs { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
@@ -76,14 +77,15 @@
          background:#3b6ef5; color:#fff; margin-left:6px; }
 
   /* confirm modal */
-  #modal, #ai-modal { position:fixed; inset:0; background:rgba(0,0,0,.62); display:none;
+  #modal, #ai-modal, #res-modal { position:fixed; inset:0; background:rgba(0,0,0,.62); display:none;
            align-items:center; justify-content:center; z-index:99; }
-  #modal .box, #ai-modal .box { background:#1e2028; border:1px solid #2c2f3a; border-radius:10px;
+  #modal .box, #ai-modal .box, #res-modal .box { background:#1e2028; border:1px solid #2c2f3a; border-radius:10px;
                 padding:20px 22px; max-width:440px; }
-  #modal .t, #ai-modal .t { font-weight:600; margin-bottom:8px; }
-  #modal .d, #ai-modal .d { color:#b8bcc8; font-size:13px; margin-bottom:14px; line-height:1.7; }
-  #modal code, #ai-modal code { background:#12131a; padding:1px 5px; border-radius:4px; }
-  #ai-modal input[type=text], #ai-modal input[type=password] { width:100%; }
+  #modal .t, #ai-modal .t, #res-modal .t { font-weight:600; margin-bottom:8px; }
+  #modal .d, #ai-modal .d, #res-modal .d { color:#b8bcc8; font-size:13px; margin-bottom:14px; line-height:1.7; }
+  #modal code, #ai-modal code, #res-modal code { background:#12131a; padding:1px 5px; border-radius:4px; }
+  #ai-modal input[type=text], #ai-modal input[type=password],
+  #res-modal input[type=text] { width:100%; }
   .frow { display:grid; grid-template-columns:78px 1fr; gap:8px; align-items:center; margin-bottom:8px; }
   button.danger { background:#c0392b; }
   button.danger:hover { background:#e04b3a; }
@@ -107,6 +109,7 @@
     <div id="log-hint">在上面输入精灵名字或 id，点「开始」。<br>日志会显示每一步在做什么。</div>
     <div id="log"></div>
     <div id="env">环境检查中…</div>
+    <div id="env-btns"><button id="res-cfg" class="ghost">资源包目录…</button></div>
   </section>
 
   <section id="right">
@@ -189,6 +192,22 @@
     <div class="bar" style="justify-content:flex-end; margin:0">
       <button id="modal-no" class="ghost">取消</button>
       <button id="modal-yes" class="danger">删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="res-modal">
+  <div class="box">
+    <div class="t">本地资源包（赛尔号 serverFile/resource）</div>
+    <div class="d">
+      留空 = 自动检测（会扫 C–H 盘的 <code>seer资源/serverFile/resource</code>）；
+      填错也不会被用。<br>没找到资源包时改用线上镜像 <code>seer.61.com</code>，素材完全一样。
+    </div>
+    <div class="frow"><span>目录</span><input id="res-path" type="text" placeholder="D:\seer资源\serverFile\resource"></div>
+    <div class="bar" style="justify-content:flex-end; margin:14px 0 2px">
+      <button id="res-auto" class="ghost">自动检测</button>
+      <button id="res-cancel" class="ghost">取消</button>
+      <button id="res-save">保存</button>
     </div>
   </div>
 </div>
@@ -472,11 +491,38 @@ $('#install-btn').onclick = async () => {
   if (r.ok) { await refresh(); await loadGallery(); }
 };
 
-window.addEventListener('pywebviewready', async () => {
+async function loadEnv() {
   const e = await api().env();
+  const r = await api().resource();
   $('#env').innerHTML =
     `ffdec：${e.ffdec ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'} ${e.ffdec_msg}<br>` +
-    `资源包：${e.resource}<br>Hermes：${e.hermes}`;
+    `资源包：${r.found ? `<span class="ok">✓</span> ${r.path}` +
+      (r.env ? '（环境变量 SEERPET_RESOURCE）' : '') : '<span class="bad">未找到（走线上回退）</span>'}<br>` +
+    `Hermes：${e.hermes}`;
+}
+
+$('#res-cfg').onclick = async () => {
+  const r = await api().resource();
+  $('#res-path').value = r.path || '';
+  $('#res-modal').style.display = 'flex';
+};
+$('#res-cancel').onclick = () => { $('#res-modal').style.display = 'none'; };
+$('#res-auto').onclick = async () => {
+  const r = await api().save_resource('');
+  $('#res-modal').style.display = 'none';
+  log(r.path ? `✓ 资源包自动检测到：${r.path}` : '✗ 没找到本地资源包，仍走线上回退');
+  await loadEnv();
+};
+$('#res-save').onclick = async () => {
+  const r = await api().save_resource($('#res-path').value);
+  if (!r.ok) { log('✗ ' + r.error); return; }
+  $('#res-modal').style.display = 'none';
+  log(r.path ? `✓ 资源包：${r.path}` : '✓ 已清空（自动检测 / 线上回退）');
+  await loadEnv();
+};
+
+window.addEventListener('pywebviewready', async () => {
+  await loadEnv();
   await loadGallery();
   await loadRotation();
   await loadAiState();
