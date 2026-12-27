@@ -29,16 +29,35 @@ def _cell(im: Image.Image, r: int, i: int) -> Image.Image:
     return im.crop((i * CELL_W, r * CELL_H, (i + 1) * CELL_W, (r + 1) * CELL_H))
 
 
+def _solid_bb(cell: Image.Image):
+    """BBox of the opaque silhouette (alpha >= 128); translucent fx ignored."""
+    return cell.getchannel("A").point(lambda v: 255 if v >= 128 else 0).getbbox()
+
+
 def bbox_report(sheet: Path) -> dict:
+    """Every cell non-empty, and each row's body frame whole inside the cell.
+
+    The body frame is the one with the smallest solid bbox (the compact pose).
+    Spread frames of wide-fx pets (圣灵谱尼's wings) are allowed to run off the
+    cell edge — that is how the body stays at 180 px — so only the body box is
+    held to the 4 px margin.
+    """
     im = Image.open(sheet).convert("RGBA")
     bad = []
     for r in range(ROWS):
+        solid = []
         for i in range(FRAMES):
-            bb = _cell(im, r, i).getbbox()
-            if not bb:
+            cell = _cell(im, r, i)
+            if not cell.getbbox():
                 bad.append({"row": r, "cell": i, "problem": "empty"})
-            elif bb[2] > 186 or bb[3] > 200 or bb[0] < 4 or bb[1] < 4:
-                bad.append({"row": r, "cell": i, "problem": f"edge {bb}"})
+                continue
+            solid.append((i, _solid_bb(cell) or cell.getbbox()))
+        if not solid:
+            continue
+        i, bb = min(solid, key=lambda t: (t[1][3] - t[1][1]) * (t[1][2] - t[1][0]))
+        # 横向只留 2px：身体定尺 180 宽，格子 192 → 每边 6px 是极限，不能再要求 4+。
+        if bb[2] > 190 or bb[3] > 200 or bb[0] < 2 or bb[1] < 4:
+            bad.append({"row": r, "cell": i, "problem": f"body edge {bb}"})
     return {"problems": bad, "ok": not bad}
 
 

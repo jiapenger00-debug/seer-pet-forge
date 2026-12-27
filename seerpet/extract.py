@@ -45,7 +45,14 @@ def extract(exp: Path, plan: dict, out: Path) -> dict:
 
 
 def dedup(src: Path, dst: Path, thresh: int = 8) -> dict:
-    """Drop consecutive duplicate frames. Returns {state: (in, kept, dropped)}."""
+    """Drop consecutive duplicate frames. Returns {state: (in, kept, dropped)}.
+
+    Frames are cropped to the union alpha bbox of their state on the way out:
+    a big sprite (圣灵谱尼) exports on a 7666×7585 canvas — 232 MB per RGBA frame,
+    11 GB for 48 frames — and `build` then dies with MemoryError. Cropping keeps
+    the relative offsets between frames (same window for the whole state), so
+    the animation does not jitter, and shrinks the frames ~20x.
+    """
     src, dst = Path(src), Path(dst)
     if dst.exists():
         shutil.rmtree(dst)
@@ -54,15 +61,29 @@ def dedup(src: Path, dst: Path, thresh: int = 8) -> dict:
         fs = sorted(d.glob("*.png"))
         o = dst / d.name
         o.mkdir(parents=True, exist_ok=True)
+        boxes = []
+        for f in fs:
+            with Image.open(f) as im:
+                boxes.append(im.getchannel("A").getbbox())
+        boxes = [b for b in boxes if b]
+        if not boxes:
+            report[d.name] = (len(fs), 0, len(fs))
+            continue
+        x0 = min(b[0] for b in boxes)
+        y0 = min(b[1] for b in boxes)
+        x1 = max(b[2] for b in boxes)
+        y1 = max(b[3] for b in boxes)
         prev = None
         kept = dropped = 0
         for f in fs:
-            a = np.array(Image.open(f).convert("RGBA")).astype(int)
+            with Image.open(f) as im:
+                fr = im.convert("RGBA").crop((x0, y0, x1, y1))
+            a = np.asarray(fr)
             if (prev is not None and prev.shape == a.shape
-                    and int((np.abs(prev - a).max(axis=2) > thresh).sum()) == 0):
+                    and int((np.abs(prev.astype(np.int16) - a) > thresh).sum()) == 0):
                 dropped += 1
                 continue
-            shutil.copyfile(f, o / f"{kept:03d}.png")
+            fr.save(o / f"{kept:03d}.png")
             kept += 1
             prev = a
         report[d.name] = (len(fs), kept, dropped)
