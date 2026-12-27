@@ -89,9 +89,10 @@ resolve → fetch SWF → ffdec export → analyze groups → plan → build bas
   is for: everything usable is laid out there, and `plan.json` is hand-editable.
 - **VFX** come from the pet's own skill SWFs, one clear layer per state, always composited
   *under* the character. Only the last 10 skills in the skill table are considered (the earlier
-  ones are mostly small hits). If the pet is not its final evolution, the last 10 skills of
-  its **final evolution** are added as extra candidates — 烈火猴's own moves are tiny, while
-  烈焰猩猩 carries the big ones.
+  ones are mostly small hits). Later forms of the same evolution chain also contribute their
+  last 6 skills (max 18) — 烈火猴's own moves are tiny, 烈焰猩猩 has the big ones; 雷伊's
+  雷神天明闪 / 极光刃 live on 雷神·雷伊. Rows are ranked by base **power** (威力, read from the
+  wiki) first, then fill × hue affinity — so the biggest moves carry the backdrop.
 - **Verification** is quantitative, not a vibe check — see below.
 
 ### Two rules the code enforces

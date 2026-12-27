@@ -21,7 +21,7 @@ from pathlib import Path
 
 from PIL import Image, ImageEnhance
 
-from . import sources, swf
+from . import resolve, sources, swf
 from .analyze import frames_of
 from .config import CELL_H, CELL_W, FRAMES
 
@@ -194,6 +194,20 @@ FX_SIZE = 176
 FX_OPACITY = 0.55
 
 
+def _effect_score(e: dict, pet_hue: float | None) -> float:
+    """How good an effect is as a row's backdrop.
+
+    Power (威力) is the direct evidence of a "big move", so it carries the most
+    weight; how much of its bbox the effect fills (`fill`) and how close its
+    hue is to the pet's own colour decide the rest. Status moves (power 0/None)
+    only get the fill term, so they sink below real attacks.
+    """
+    aff = hue_affinity(e.get("hue"), pet_hue)
+    fill = e.get("fill", e.get("score", 0.0)) or 0.0
+    power = e.get("power") or 0
+    return power * (0.35 + 0.65 * fill * aff) + 30.0 * fill * aff
+
+
 def auto_recipe(effects: list[dict], quiet_rows: tuple[int, ...] = (5,),
                 base_sheet=None) -> dict:
     """Assign screened effects to rows, strongest first.
@@ -202,15 +216,12 @@ def auto_recipe(effects: list[dict], quiet_rows: tuple[int, ...] = (5,),
     `quiet_rows` (the failure row by default) only get a dim halo: a bright
     effect behind a defeated character reads as noise.
 
-    Ranking is by how much of its own bbox an effect actually fills (`fill`),
-    not by how transparent it is: transparency rewarded thin speed lines and
-    one-frame sparks, which then painted the idle row with a few grey scratches.
+    Ranking: see `_effect_score` — power first, then fill × hue affinity.
     """
     usable = [e for e in effects if e.get("frames")]
     tint = _char_tint(base_sheet)
     pet_hue = hue_of(tint) if tint else None
-    usable.sort(key=lambda e: -(e.get("fill", e.get("score", 0.0))
-                                * hue_affinity(e.get("hue"), pet_hue)))
+    usable.sort(key=lambda e: -_effect_score(e, pet_hue))
     halos = halo_colors(base_sheet)
     recipe: dict[str, list] = {}
     k = 0
@@ -388,6 +399,7 @@ def fetch_skills(pid: int, skills: list[dict], workdir: Path,
                     "frames": frames, "rect": rect, "score": round(score, 3),
                     "fill": round(fill, 3), "source": got["source"],
                     "hue": effect_hue(exp / gname, frames),
+                    "power": resolve.skill_power(sk["id"]),
                     "origin": origin or str(pid)}
             if best is None or cand["fill"] > best.get("fill", 0.0):
                 best = cand

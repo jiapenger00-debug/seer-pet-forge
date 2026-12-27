@@ -127,8 +127,8 @@ def _effects_brief(effects: list[dict]) -> str:
         origin = e.get("origin", "")
         lines.append(
             f"- sid={e['sid']} 名字={e.get('name', '')} group={e['group']} "
-            f"fill={e.get('fill', e.get('score'))} hue={'-' if hue is None else round(hue)}° "
-            f"origin={origin} 帧={e.get('frames')}")
+            f"power={e.get('power')} fill={e.get('fill', e.get('score'))} "
+            f"hue={'-' if hue is None else round(hue)}° origin={origin} 帧={e.get('frames')}")
     return "\n".join(lines)
 
 

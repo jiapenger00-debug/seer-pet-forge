@@ -126,6 +126,8 @@ def stage_build(job: Job, flip: bool = True, jump_scale: float = 0.85) -> Path:
 
 
 SKILL_TAIL = 10          # 取技能栏靠后的 10 个（靠前的是拍打/鸣叫这类通用填充技能）
+EVO_TAIL = 6             # 每个进化形态取最后 6 个技能
+EVO_BUDGET = 18          # 进化型合计最多 18 个（再多就太慢）
 
 
 def stage_fx(job: Job, skill_limit: int = SKILL_TAIL, progress=None) -> dict:
@@ -147,19 +149,30 @@ def stage_fx(job: Job, skill_limit: int = SKILL_TAIL, progress=None) -> dict:
             progress(msg, frac)
 
     effects = fx.fetch_skills(job.pid, picked, p["skills"], progress=cb)
-    # 若还没进化到最终形态，最终进化型的后段技能也算可用特效来源：
-    # 烈火猴(8) 自己的技能大多是小心跳，烈焰猩猩(9) 才有大威力招式。
-    evo = resolve.final_evolution(job.pid)
-    if evo:
-        evo_skills = resolve.skills(evo["id"])
-        evo_picked = evo_skills[-skill_limit:] if len(evo_skills) > skill_limit else evo_skills
-        if evo_picked:
-            job.say(f"未到最终形态：借用最终进化型 {evo['id']} {evo['name']} 的 "
-                    f"{len(evo_picked)} 个后段技能特效")
-            extra = fx.fetch_skills(evo["id"], evo_picked, p["skills"], progress=cb,
-                                    origin=f"{evo['id']} {evo['name']}",
-                                    exclude=tuple(str(s["id"]) for s in picked))
-            effects += extra
+    # 进化型的后段技能也算可用特效来源：烈火猴(8) 自己的技能大多是小心跳，
+    # 烈焰猩猩(9) 才有大威力招式；雷伊(70) 的 雷神天明闪/极光刃 在 雷神·雷伊(2887)。
+    # 从最终形态往前取，每个形态拿最后 EVO_TAIL 个，总数不超过 EVO_BUDGET。
+    chain = resolve.evolution_chain(job.pid)
+    later = [c for c in chain if c["id"] != job.pid][::-1]
+    seen_ids = {str(s["id"]) for s in picked}
+    budget = EVO_BUDGET
+    for form in later:
+        if budget <= 0:
+            break
+        form_skills = resolve.skills(form["id"])
+        take = [s for s in form_skills[-EVO_TAIL:] if str(s["id"]) not in seen_ids]
+        take = take[-budget:]
+        if not take:
+            continue
+        label = f"{form['id']} {form.get('name') or ''}".strip()
+        job.say(f"借用进化型 {label} 的后段技能 {len(take)} 个："
+                + "、".join(f"{s['id']} {s.get('name', '')}" for s in take))
+        extra = fx.fetch_skills(form["id"], take, p["skills"], progress=cb,
+                                origin=label,
+                                exclude=tuple(seen_ids))
+        seen_ids |= {str(s["id"]) for s in take}
+        budget -= len(take)
+        effects += extra
     p["effects"].write_text(json.dumps(effects, ensure_ascii=False, indent=2),
                             encoding="utf-8")
     recipe = fx.auto_recipe(effects, base_sheet=p["base"] / "spritesheet.webp")

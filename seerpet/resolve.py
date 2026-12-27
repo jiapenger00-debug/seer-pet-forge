@@ -102,7 +102,7 @@ def evolution_chain(pid: int) -> list[dict]:
     final form 烈焰猩猩 (9) carries the big, high-power effects — those are
     allowed as extra effect candidates.
     """
-    key = f"evochain:{pid}"
+    key = f"evochain:v2:{pid}"
     hit = _cached(key)
     if hit is not None:
         return hit
@@ -113,22 +113,50 @@ def evolution_chain(pid: int) -> list[dict]:
     i = html.find('id="进化链"')
     if i < 0:
         return []
-    seg = html[i:i + 9000]
+    seg = html[i:i + 12000]
     j = seg.find("相关形态")
     if j > 0:
         seg = seg[:j]
-    pids = list(dict.fromkeys(int(m.group(1)) for m in
-                              re.finditer(r'title="精灵:(\d+)"', seg)))
-    labels = re.findall(r'<span class="evo-label">([^<]+)</span>', seg)
-    names = re.findall(r'<div style="display:none;">\d{4}([^<]+)</div>', seg)
-    out = []
-    for k, p in enumerate(pids):
-        out.append({"id": p,
-                    "name": names[k].strip() if k < len(names) else "",
-                    "stage": labels[k].strip() if k < len(labels) else ""})
+    out: list[dict] = []
+    # the section holds one `<table class="evo-chain-row">` per evolution branch.
+    # A pet appears in exactly one of them, but the page also lists sibling
+    # branches (雷伊's page also lists 伊兰迪 → 伊修兰迪) — take only its own.
+    for blk in seg.split('class="evo-chain-row"')[1:]:
+        ids = list(dict.fromkeys(int(m.group(1)) for m in
+                                 re.finditer(r'title="精灵:(\d+)"', blk)))
+        if pid not in ids:
+            continue
+        labels = re.findall(r'<span class="evo-label">([^<]+)</span>', blk)
+        names = re.findall(r'<div style="display:none;">\d{4}([^<]+)</div>', blk)
+        for k, p in enumerate(ids):
+            out.append({"id": p,
+                        "name": names[k].strip() if k < len(names) else "",
+                        "stage": labels[k].strip() if k < len(labels) else ""})
+        break
     if out:
         _store(key, out)
     return out
+
+
+def skill_power(sid: int) -> int | None:
+    """Base power (威力) of a skill, from its BWIKI page; None when unknown.
+
+    Used to prefer the big moves: "越靠后威力越大" is only a rule of thumb, the
+    page states the real number.
+    """
+    key = f"power:{sid}"
+    hit = _cached(key)
+    if hit is not None:
+        return int(hit) if hit else None
+    try:
+        html = _get(f"https://wiki.biligame.com/seer/"
+                    f"{urllib.parse.quote(f'技能:{sid}')}").decode("utf-8", "replace")
+    except Exception:
+        return None
+    m = re.search(r'stat-label">威力</div><div class="stat-value">(\d+)', html)
+    val = int(m.group(1)) if m else 0
+    _store(key, val)
+    return val or None
 
 
 def final_evolution(pid: int) -> dict | None:
