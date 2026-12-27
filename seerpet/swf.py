@@ -9,6 +9,8 @@ ffdec only accepts ASCII paths, so callers must hand it ASCII in/out dirs.
 from __future__ import annotations
 
 import atexit
+import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -117,33 +119,81 @@ def _run(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     except subprocess.TimeoutExpired:
         p.kill()
         p.communicate()
-        raise
+        raise TimeoutError(f"ffdec {timeout}s 内没跑完（{args[1] if len(args) > 1 else args}）：图太大/帧太多，可调大 swf.export_sprites 的 timeout") from None
     finally:
         with _LOCK:
             _CHILDREN.discard(p)
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
-def export_sprites(swf: Path, outdir: Path, timeout: int = 600) -> list[str]:
+def broken_pngs(root: Path) -> list[Path]:
+    """PNGs that were not written to the end (no IEND trailer).
+
+    ffdec leaves half-written frames behind when it dies mid-export; PIL then
+    fails with "image file is truncated" somewhere far away (contact sheet).
+    """
+    bad: list[Path] = []
+    for f in sorted(Path(root).rglob("*.png")):
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(-12, os.SEEK_END)
+                tail = fh.read(12)
+        except OSError:
+            tail = b""
+        if b"IEND" not in tail:
+            bad.append(f)
+    return bad
+
+
+def export_sprites(swf: Path, outdir: Path, timeout: int = 1800,
+                   resume: bool = True) -> list[str]:
     """Export every sprite of `swf` as PNG frame sequences into `outdir`.
 
-    Returns the sorted sprite directory names. A large pet (2000, 159 groups,
-    328 MB) takes a while, hence the generous default timeout.
+    Returns the sorted sprite directory names. Big pets take a while: 2000 is
+    159 groups / 328 MB, 圣灵谱尼 233 groups with ~1 MB frames (over 1200 frames)
+    and needs >10 min at ~2 PNG/s — hence the 30 min default timeout.
+
+    Resumable: with `resume=True` (default) an existing `outdir` is kept — only
+    frames missing or truncated (no IEND) are written again, so a run killed by
+    timeout / closed window picks up where it stopped instead of starting over.
+    `resume=False` wipes the dir (fresh start). After the export every PNG is
+    checked; groups holding a broken frame are deleted and re-exported once, a
+    second failure raises with the file names.
     """
     swf, outdir = Path(swf), Path(outdir)
     if not swf.exists():
         raise FileNotFoundError(swf)
+    if outdir.exists() and not resume:
+        shutil.rmtree(outdir, ignore_errors=True)
     outdir.mkdir(parents=True, exist_ok=True)
+    if resume and outdir.exists():
+        # a half-written frame blocks ffdec from rewriting it → drop them first
+        for b in broken_pngs(outdir):
+            try:
+                b.unlink()
+            except OSError:
+                pass
     p = _run(["-export", "sprite", str(outdir), str(swf)], timeout)
     groups = sorted(d.name for d in outdir.iterdir() if d.is_dir())
     if not groups:
         tail = (p.stderr or p.stdout or "")[-800:]
         raise RuntimeError(f"ffdec 没导出任何 sprite：\n{tail}")
+    bad = broken_pngs(outdir)
+    if bad:
+        names = sorted({b.parent.name for b in bad})
+        for n in names:
+            shutil.rmtree(outdir / n, ignore_errors=True)
+        export_sprite_dirs(swf, outdir, names, timeout)
+        still = broken_pngs(outdir)
+        if still:
+            raise RuntimeError(
+                f"ffdec 导出的 PNG 有 {len(still)} 个不完整（重导后仍坏）："
+                + ", ".join(str(x.relative_to(outdir)) for x in still[:6]))
     return groups
 
 
 def export_sprite_dirs(swf: Path, outdir: Path, names: list[str],
-                       timeout: int = 600) -> list[str]:
+                       timeout: int = 900) -> list[str]:
     """Export only the named sprite definitions (much faster for skill SWFs).
 
     `names` are ffdec sprite ids like "DefineSprite_38_skill".

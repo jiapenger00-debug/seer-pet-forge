@@ -75,15 +75,83 @@ def stage_fetch(job: Job) -> dict:
     return got
 
 
-def stage_export(job: Job) -> list[str]:
+def stage_export(job: Job, progress=None) -> list[str]:
+    """Export every sprite group to PNG frames (resumable, skippable).
+
+    A marker `<exp>/.export.ok` holds the swf's size+mtime: when it matches, the
+    export is already done and ffdec is not run again (a 233-group pet takes
+    >10 min). An interrupted run (timeout, closed window) leaves no marker, so
+    the next run resumes — existing frames are kept, only truncated/missing
+    ones are written again.
+    """
+    import os
+    import threading
+
     p = job.paths
-    groups = swf.export_sprites(p["swf"], p["exp"])
+    exp, swf_path = p["exp"], p["swf"]
+    st = swf_path.stat()
+    stamp = f"{st.st_size} {st.st_mtime_ns}"
+    mark = exp / ".export.ok"
+    if mark.exists():
+        try:
+            if mark.read_text(encoding="utf-8").strip() == stamp:
+                groups = sorted(d.name for d in exp.iterdir() if d.is_dir())
+                if groups:
+                    job.say(f"导出 {len(groups)} 个动画组（已导出过，跳过 ffdec）")
+                    return groups
+        except OSError:
+            pass
+
+    stop = threading.Event()
+    import time as _time
+    t_start = _time.time()
+
+    def tick() -> None:
+        # ffdec rewrites existing frames in place, so the file COUNT stays flat;
+        # count what was written since we started instead.
+        while not stop.wait(10):
+            try:
+                total = written = 0
+                last = ""
+                for d in exp.iterdir():
+                    if not d.is_dir():
+                        continue
+                    for f in d.iterdir():
+                        total += 1
+                        if f.stat().st_mtime >= t_start:
+                            written += 1
+                            last = d.name
+            except OSError:
+                continue
+            msg = f"导出中… {written}/{total} 帧已重写（当前组 {last}）"
+            job.say(msg)
+            if progress:
+                progress(msg)
+
+    t = threading.Thread(target=tick, daemon=True)
+    t.start()
+    try:
+        groups = swf.export_sprites(swf_path, exp)
+    finally:
+        stop.set()
+    mark.write_text(stamp, encoding="utf-8")
     job.say(f"导出 {len(groups)} 个动画组")
     return groups
 
 
 def stage_analyze(job: Job) -> list[analyze.Group]:
     p = job.paths
+    # self-heal: a half-written frame (died mid-export) makes PIL blow up later
+    bad = swf.broken_pngs(p["exp"])
+    if bad:
+        names = sorted({b.parent.name for b in bad})
+        job.say(f"发现 {len(bad)} 个半截帧（{', '.join(names[:3])}…）→ 重导这几组")
+        for n in names:
+            shutil.rmtree(p["exp"] / n, ignore_errors=True)
+        swf.export_sprite_dirs(p["swf"], p["exp"], names)
+        still = swf.broken_pngs(p["exp"])
+        if still:
+            raise RuntimeError("重导后仍有半截帧：" + ", ".join(str(x.name) for x in still[:5]))
     groups = analyze.profile(p["exp"])
     p["profiles"].write_text(
         json.dumps([g.to_dict() for g in groups], ensure_ascii=False, indent=2),
