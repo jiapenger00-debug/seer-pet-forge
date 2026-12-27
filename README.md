@@ -25,6 +25,12 @@ A pet package in the Hermes pet format:
 Rows, top to bottom: `idle`, `running-right`, `running-left`, `waving`, `jumping`, `failed`,
 `waiting`, `running`, `review`.
 
+Uniform size: every pet's **opaque body silhouette (alpha ≥ 128) is 180 px tall** (at most
+180 wide), sized from each row's most compact frame. Spread-frame wings, beams and halos that
+run past the cell are cropped — otherwise a pet with big fx (圣灵谱尼's 1363×1213 spread frame)
+shrinks its own body to 118 px. Wide-bodied pets (wider than tall, e.g. klyk) are clamped by the
+width constraint so their body is never cut.
+
 ## Requirements
 
 - Windows 10/11 (the automatic JRE download is Windows-only), Python 3.11+

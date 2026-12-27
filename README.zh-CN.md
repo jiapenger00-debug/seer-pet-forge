@@ -23,6 +23,8 @@
 
 九行从上到下：`idle`、`running-right`、`running-left`、`waving`、`jumping`、`failed`、`waiting`、`running`、`review`。
 
+尺寸统一：每只宠的**身体实心轮廓（alpha ≥ 128）高 180 px**（宽最多 180），按每行最收敛的那帧定尺。展开帧的光翼、光束、光环超出格子就裁掉——不然带大光效的精灵（如圣灵谱尼 1363×1213 的展开帧）会把身体压到 118 px。横扫体型（宽 > 高，如 klyk）受宽度约束夹住，不会裁到身体。
+
 ## 环境要求
 
 - Windows 10/11（自动下载 JRE 那步只支持 Windows），Python 3.11+
