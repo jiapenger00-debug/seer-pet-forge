@@ -149,7 +149,7 @@ def stage_fx(job: Job, skill_limit: int = SKILL_TAIL, progress=None) -> dict:
     effects = fx.fetch_skills(job.pid, picked, p["skills"], progress=cb)
     p["effects"].write_text(json.dumps(effects, ensure_ascii=False, indent=2),
                             encoding="utf-8")
-    recipe = fx.auto_recipe(effects)
+    recipe = fx.auto_recipe(effects, base_sheet=p["base"] / "spritesheet.webp")
     fx.save_recipe(recipe, p["recipe"])
     job.say(f"可用特效 {len(effects)} 个；recipe 已生成（可改）")
     return {"skills": len(skills), "picked": [s["id"] for s in picked],

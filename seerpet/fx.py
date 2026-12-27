@@ -15,6 +15,7 @@ Two hard-won rules shape this module:
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from pathlib import Path
 
@@ -86,32 +87,143 @@ def union_rect(scores: list[dict], idx: list[int]) -> list[int] | None:
 
 
 # --------------------------------------------------------------- recipe ----
-def auto_recipe(effects: list[dict], quiet_rows: tuple[int, ...] = (5,)) -> dict:
-    """Assign screened effects to rows, round-robin, strongest first.
+
+
+def _char_tint(base_sheet) -> tuple[int, int, int] | None:
+    """Mean colour of the pet's opaque pixels.
+
+    The halo is a procedural glow, so it can be tinted freely: taking the tint
+    from the character makes a fire pet glow warm and a purple pet glow violet.
+    Before this the colours were fixed cool blues, which only happened to match
+    purple pets like 卡鲁耶克 and looked wrong behind an orange one.
+    """
+    if not base_sheet:
+        return None
+    try:
+        im = Image.open(base_sheet).convert("RGBA")
+    except Exception:
+        return None
+    cell = im.crop((0, 0, CELL_W, CELL_H)).resize((48, 52))
+    r = g = b = n = 0
+    for R, G, B, A in cell.getdata():
+        if A > 128:
+            r += R
+            g += G
+            b += B
+            n += 1
+    if not n:
+        return None
+    return r // n, g // n, b // n
+
+
+def _lift(c: tuple[int, int, int], f: float) -> list[int]:
+    return [int(v + (255 - v) * f) for v in c]
+
+
+def hue_of(rgb: tuple[int, int, int]) -> float:
+    import colorsys
+    h, _s, _v = colorsys.rgb_to_hsv(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255)
+    return h * 360
+
+
+def hue_affinity(hue: float | None, ref: float | None) -> float:
+    """How well an effect's colour sits with the pet's own palette (1 = fits).
+
+    A blue-grey ring behind an orange fire pet reads as "not my VFX" — the
+    manual builds always picked colours that matched the character, so the
+    automatic picker should prefer them too.
+    """
+    if hue is None or ref is None:
+        return 1.0
+    d = abs((hue - ref + 180) % 360 - 180)
+    if d <= 45:
+        return 1.0
+    if d <= 90:
+        return 0.75
+    return 0.35
+
+
+def effect_hue(group_dir, frames) -> float | None:
+    """Saturation-weighted mean hue of the frames that will actually be used."""
+    import colorsys
+
+    acc = []
+    for k in frames:
+        p = Path(group_dir) / f"{k}.png"
+        if not p.exists():
+            continue
+        try:
+            im = Image.open(p).convert("RGBA")
+        except Exception:
+            continue
+        im.thumbnail((64, 64))
+        for R, G, B, A in im.getdata():
+            if A > 80:
+                h, s, v = colorsys.rgb_to_hsv(R / 255, G / 255, B / 255)
+                if s > 0.15:
+                    acc.append((h * 360, s))
+    if not acc:
+        return None
+    ss = sum(s for _h, s in acc)
+    # circular mean so 350° and 10° average to ~0°
+    sx = sum(math.cos(math.radians(h)) * s for h, s in acc) / ss
+    sy = sum(math.sin(math.radians(h)) * s for h, s in acc) / ss
+    return (math.degrees(math.atan2(sy, sx)) + 360) % 360
+
+
+def halo_colors(base_sheet=None) -> dict[int, list[int]]:
+    """Per-row halo colours: the pet's own tint lifted towards white."""
+    default = {0: [150, 170, 235], 3: [150, 130, 220], 4: [150, 130, 220],
+               5: [110, 100, 130], 6: [150, 130, 220], 7: [225, 90, 110],
+               8: [150, 130, 220]}
+    tint = _char_tint(base_sheet)
+    if not tint:
+        return default
+    light = _lift(tint, 0.35)
+    dim = [int(v * 0.8) for v in _lift(tint, 0.15)]
+    hot = _lift(tint, 0.25)
+    return {0: light, 3: light, 4: light, 5: dim, 6: light, 7: hot, 8: light}
+
+
+# rows that carry an effect, most-visible first: the strongest artwork goes to
+# idle/run/review, the leftovers to the rows nobody looks at for long
+ROW_PRIORITY = [0, 7, 8, 3, 4, 6]
+# 176px = the cell minus the 8px margin verify insists on: at 186 the sprite
+# touches the cell edge and `verify` fails the bbox check.
+FX_SIZE = 176
+FX_OPACITY = 0.55
+
+
+def auto_recipe(effects: list[dict], quiet_rows: tuple[int, ...] = (5,),
+                base_sheet=None) -> dict:
+    """Assign screened effects to rows, strongest first.
 
     `effects` items are {sid, name, group, scores, frames, rect}. Rows listed in
     `quiet_rows` (the failure row by default) only get a dim halo: a bright
     effect behind a defeated character reads as noise.
+
+    Ranking is by how much of its own bbox an effect actually fills (`fill`),
+    not by how transparent it is: transparency rewarded thin speed lines and
+    one-frame sparks, which then painted the idle row with a few grey scratches.
     """
     usable = [e for e in effects if e.get("frames")]
-    usable.sort(key=lambda e: -e.get("score", 0.0))
+    tint = _char_tint(base_sheet)
+    pet_hue = hue_of(tint) if tint else None
+    usable.sort(key=lambda e: -(e.get("fill", e.get("score", 0.0))
+                                * hue_affinity(e.get("hue"), pet_hue)))
+    halos = halo_colors(base_sheet)
     recipe: dict[str, list] = {}
     k = 0
     for row in EFFECT_ROWS:
-        layers = []
-        if row == 0:
-            layers.append(["halo", [150, 170, 235], 175, 176, 176, 0, 0])
-        elif row == 7:
-            layers.append(["halo", [225, 90, 110], 205, 186, 186, 0, 0])
-        elif row == 5:
-            layers.append(["halo", [110, 100, 130], 165, 170, 170, 0, 0])
-        else:
-            layers.append(["halo", [150, 130, 220], 185, 178, 178, 0, 0])
+        layers = [["halo", halos.get(row, [150, 130, 220]),
+                   165 if row == 5 else (205 if row == 7 else 175),
+                   170 if row == 5 else 174,
+                   170 if row == 5 else 174, 0, 0]]
+        priority = ROW_PRIORITY.index(row) if row in ROW_PRIORITY else len(ROW_PRIORITY)
         if usable and row not in quiet_rows:
-            e = usable[k % len(usable)]
-            k += 1
-            layers.append([e["group"], e["frames"], 0.45, 0, 124, 124, 0, 0,
-                           1.0, 1.0, e["rect"]])
+            e = usable[priority % len(usable)]
+            layers.append([e["group"], e["frames"], FX_OPACITY, 0,
+                           FX_SIZE, FX_SIZE, 0, 0, 1.0, 1.0, e["rect"]])
         recipe[str(row)] = layers
     return recipe
 
@@ -266,10 +378,14 @@ def fetch_skills(pid: int, skills: list[dict], workdir: Path,
             ok = [s for s in scores if s["ok"]]
             score = (sum(s["transparent"] for s in ok) / len(ok)
                      - sum(s["solid"] for s in ok) / len(ok))
+            # `fill` = how much of its own bbox the effect actually paints.
+            # auto_recipe ranks on it, so a big aura beats a few thin sparks.
+            fill = sum(1.0 - s["transparent"] for s in ok) / len(ok)
             cand = {"sid": sk["id"], "name": sk.get("name", ""), "group": f"{sk['id']}/{gname}",
                     "frames": frames, "rect": rect, "score": round(score, 3),
-                    "source": got["source"]}
-            if best is None or cand["score"] > best["score"]:
+                    "fill": round(fill, 3), "source": got["source"],
+                    "hue": effect_hue(exp / gname, frames)}
+            if best is None or cand["fill"] > best.get("fill", 0.0):
                 best = cand
         if best:
             out.append(best)
