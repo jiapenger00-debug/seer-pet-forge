@@ -36,6 +36,7 @@ class Api:
         self.error = ""
         self.progress = 0.0
         self.label = ""
+        self.busy = False      # 生成/合成/重画进行中：拒绝并发的安装或再开一单
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ helpers --
@@ -48,6 +49,7 @@ class Api:
             self.progress, self.label = float(pct), label
 
     def _run(self, fn, *a, **kw):
+        self.busy = True
         self.done = False
         self.error = ""
         try:
@@ -59,11 +61,14 @@ class Api:
         finally:
             self.stage = "done" if not self.error else "error"
             self.done = True
+            self.busy = False
 
     # --------------------------------------------------------------- api ---
     def start(self, query: str, with_fx: bool = True) -> dict:
         if not query.strip():
             return {"ok": False, "error": "先填名字或 id"}
+        if self.busy:
+            return {"ok": False, "error": "上一件事还在跑，等它完成"}
         with self._lock:
             self.log.clear()
         self.stage = "running"
@@ -175,6 +180,8 @@ class Api:
         job = self.job
         if not job:
             return {"ok": False, "error": "还没有任务"}
+        if self.busy:
+            return {"ok": False, "error": "还在生成/合成，等完成再应用方案"}
         problems = plan_mod.validate(plan, job.paths["exp"])
         if problems:
             return {"ok": False, "error": "；".join(problems)}
@@ -202,6 +209,8 @@ class Api:
         job = self.job
         if not job:
             return {"ok": False, "error": "还没有任务"}
+        if self.busy:
+            return {"ok": False, "error": "还在生成/合成，等完成再应用特效"}
         from .. import fx
         fx.save_recipe(recipe, job.paths["recipe"])
         self.stage = "running"
@@ -291,6 +300,9 @@ class Api:
         job = self.job
         if not job:
             return {"ok": False, "error": "还没有任务"}
+        if self.busy:
+            # 合成还在写 build_fx/spritesheet.webp，这时拷过去可能拿到 0 字节
+            return {"ok": False, "error": "还在生成/合成，等完成再安装"}
         try:
             out = pipeline.stage_install(job, select=select)
         except Exception as exc:

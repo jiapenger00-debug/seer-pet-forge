@@ -64,7 +64,17 @@ def install(sheet_dir: Path, slug: str, display_name: str, description: str,
         backup_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(dest, backup_path)
     dest.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src_sheet, dest / "spritesheet.webp")
+    # Atomic replace: a crash or a parallel repaint (stage_paint rewriting the
+    # source) must never leave a 0-byte sheet inside pets/ — Hermes then shows
+    # an empty pet and the slug looks installed but is broken.
+    tmp = dest / "spritesheet.webp.tmp"
+    shutil.copyfile(src_sheet, tmp)
+    if tmp.stat().st_size != src_sheet.stat().st_size or tmp.stat().st_size == 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"图集拷贝不完整：{src_sheet}（{src_sheet.stat().st_size} B）→ "
+            f"{tmp.name}（{tmp.stat().st_size if tmp.exists() else 0} B）")
+    os.replace(tmp, dest / "spritesheet.webp")
     (dest / "pet.json").write_text(
         json.dumps({"id": slug, "displayName": display_name,
                     "description": description,
