@@ -8,11 +8,73 @@ ffdec only accepts ASCII paths, so callers must hand it ASCII in/out dirs.
 """
 from __future__ import annotations
 
+import atexit
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from . import config
+
+# ffdec (java) children currently running. On Windows a child outlives its
+# parent, so closing the app mid-build used to leave a java.exe behind that
+# kept the whole install dir locked (the next rename/copy fails with WinError 32).
+_CHILDREN: set = set()
+_LOCK = threading.Lock()
+
+
+def kill_children() -> None:
+    """Terminate any ffdec child still alive (called on exit)."""
+    with _LOCK:
+        kids = list(_CHILDREN)
+    for p in kids:
+        try:
+            if p.poll() is None:
+                p.terminate()
+        except Exception:
+            pass
+    for p in kids:
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+    with _LOCK:
+        _CHILDREN.clear()
+
+
+atexit.register(kill_children)
+
+
+def kill_stale_children() -> int:
+    """Kill ffdec/java processes of OURS whose parent is already gone.
+
+    A force-killed or crashed run leaves such orphans behind (atexit never ran);
+    they keep the install dir locked. Best effort, Windows only, never raises.
+    """
+    if sys.platform != "win32":
+        return 0
+    jre = config.BUNDLED_TOOLS / "jre"
+    if not jre.exists():
+        return 0
+    ps = (
+        "$jre='" + str(jre).replace("'", "''") + "'; "
+        "$k=0; "
+        "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | "
+        "Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($jre) } | "
+        "ForEach-Object { "
+        "  if (-not (Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue)) { "
+        "    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $k++ } }; "
+        "Write-Output $k"
+    )
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=25, **_no_window())
+        return int((out.stdout or "0").strip().splitlines()[-1] or 0)
+    except Exception:
+        return 0
 
 
 class FfdecMissing(RuntimeError):
@@ -46,8 +108,20 @@ def _run(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     cmd = [str(java), "-jar", str(jar), *args]
     # ffdec writes its console output in the Windows ANSI codepage (GBK on a
     # zh-CN machine), so decoding as strict UTF-8 kills the reader thread.
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                          encoding="utf-8", errors="replace", **_no_window())
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, encoding="utf-8", errors="replace", **_no_window())
+    with _LOCK:
+        _CHILDREN.add(p)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        raise
+    finally:
+        with _LOCK:
+            _CHILDREN.discard(p)
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
 def export_sprites(swf: Path, outdir: Path, timeout: int = 600) -> list[str]:

@@ -334,10 +334,15 @@ def _active_slug() -> str:
 
 def main() -> int:
     import webview
+    from .. import swf
+    swf.kill_stale_children()      # 清掉上次强杀/崩溃留下的 java 孤儿
     api = Api()
     webview.create_window("Seer Pet Forge — 赛尔号精灵桌宠工坊",
                           str(_HTML), js_api=api, width=1180, height=860)
     webview.start()
+    # closing the window while a build is running must not leave ffdec (java)
+    # behind — on Windows the orphan keeps the install dir locked.
+    swf.kill_children()
     return 0
 
 
