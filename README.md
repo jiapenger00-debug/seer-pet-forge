@@ -88,7 +88,9 @@ resolve → fetch SWF → ffdec export → analyze groups → plan → build bas
   is for: everything usable is laid out there, and `plan.json` is hand-editable.
 - **VFX** come from the pet's own skill SWFs, one clear layer per state, always composited
   *under* the character. Only the last 10 skills in the skill table are considered (the earlier
-  ones are mostly small hits).
+  ones are mostly small hits). If the pet is not its final evolution, the last 10 skills of
+  its **final evolution** are added as extra candidates — 烈火猴's own moves are tiny, while
+  烈焰猩猩 carries the big ones.
 - **Verification** is quantitative, not a vibe check — see below.
 
 ### Two rules the code enforces
@@ -120,6 +122,12 @@ The automatic recipe is a heuristic (fill × hue affinity). When a row still loo
 the **特效** tab has a **✨ AI 精修** button (CLI: `seerpet ai <query>`): it hands the pet's
 effect table, the current recipe and the last verify report to an OpenAI-compatible chat
 model and asks for a better one, then sanitises and repaints it.
+
+The workflow is itself a **skill file** — `seerpet/skills/fx_polish.md` — shipped with the app
+and sent as the system prompt: row ↔ desktop-state meanings, “prefer the late / high-power
+skills”, “if the pet is not its final evolution, use the final evolution's skills too”,
+size / opacity / hue rules, and the recipe format. Edit that markdown to change how the model
+thinks; no code change needed.
 
 - Fill *API 设置* once (base url / model / key) — any OpenAI-compatible endpoint works
   (DeepSeek, Qwen compatible-mode, OpenAI, a local server).

@@ -147,6 +147,19 @@ def stage_fx(job: Job, skill_limit: int = SKILL_TAIL, progress=None) -> dict:
             progress(msg, frac)
 
     effects = fx.fetch_skills(job.pid, picked, p["skills"], progress=cb)
+    # 若还没进化到最终形态，最终进化型的后段技能也算可用特效来源：
+    # 烈火猴(8) 自己的技能大多是小心跳，烈焰猩猩(9) 才有大威力招式。
+    evo = resolve.final_evolution(job.pid)
+    if evo:
+        evo_skills = resolve.skills(evo["id"])
+        evo_picked = evo_skills[-skill_limit:] if len(evo_skills) > skill_limit else evo_skills
+        if evo_picked:
+            job.say(f"未到最终形态：借用最终进化型 {evo['id']} {evo['name']} 的 "
+                    f"{len(evo_picked)} 个后段技能特效")
+            extra = fx.fetch_skills(evo["id"], evo_picked, p["skills"], progress=cb,
+                                    origin=f"{evo['id']} {evo['name']}",
+                                    exclude=tuple(str(s["id"]) for s in picked))
+            effects += extra
     p["effects"].write_text(json.dumps(effects, ensure_ascii=False, indent=2),
                             encoding="utf-8")
     recipe = fx.auto_recipe(effects, base_sheet=p["base"] / "spritesheet.webp")

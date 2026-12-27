@@ -55,6 +55,9 @@ def main() -> int:
         "--add-data", f"{TOOLS / 'ffdec'}{';' if sys.platform == 'win32' else ':'}tools/ffdec",
         "--add-data", f"{ROOT / 'seerpet' / 'ui' / 'index.html'}"
                       f"{';' if sys.platform == 'win32' else ':'}seerpet/ui",
+        # the AI-polish workflow prompt (a skill, shipped as data)
+        "--add-data", f"{ROOT / 'seerpet' / 'skills'}"
+                      f"{';' if sys.platform == 'win32' else ':'}seerpet/skills",
         "--collect-all", "webview",
         "--icon", str(ROOT / "assets" / "icon.ico"),
         "--hidden-import", "pypinyin",

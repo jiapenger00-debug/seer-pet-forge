@@ -105,32 +105,57 @@ def chat(messages: list[dict], settings: dict | None = None, timeout: int = 180,
 
 
 # ------------------------------------------------------------------- prompt --
+SKILL_FILE = Path(__file__).with_name("skills") / "fx_polish.md"
+
+
+def skill_text() -> str:
+    """The bundled workflow prompt (`seerpet/skills/fx_polish.md`).
+
+    Kept as a markdown file, not inline code: it is a skill the user can read,
+    edit and version, and it is shipped inside the frozen exe as package data.
+    """
+    try:
+        return SKILL_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
 def _effects_brief(effects: list[dict]) -> str:
     lines = []
     for e in effects:
         hue = e.get("hue")
+        origin = e.get("origin", "")
         lines.append(
             f"- sid={e['sid']} 名字={e.get('name', '')} group={e['group']} "
             f"fill={e.get('fill', e.get('score'))} hue={'-' if hue is None else round(hue)}° "
-            f"帧={e.get('frames')}")
+            f"origin={origin} 帧={e.get('frames')}")
     return "\n".join(lines)
 
 
 def build_messages(job, effects: list[dict], recipe: dict, report: dict | None = None) -> list[dict]:
-    sys = ("你是游戏美术总监，负责给一张桌宠精灵图集挑选「技能特效背景层」。"
-           "只输出 JSON，不要解释、不要 markdown 代码块。")
+    sys = skill_text() or (
+        "你是游戏美术总监，负责给一张桌宠精灵图集挑选技能特效背景层。只输出 JSON。")
     rows = "\n".join(f"  行{r}: {v}" for r, v in ROW_LABEL.items())
     report_txt = ""
     if report and report.get("fx", {}).get("rows"):
         report_txt = "上次验收的特效可见度（effect_px 越大越明显）：\n" + "\n".join(
             f"  行{r['row']} {r['name']}: effect_px={r.get('effect_px')} mean_alpha={r.get('mean_alpha')}"
             for r in report["fx"]["rows"])
-    user = f"""宠物：{job.name}（赛尔号 id {job.pid}）。
+    pet_hue = ""
+    try:
+        from . import fx as _fx
+        sheet = job.paths["base"] / "spritesheet.webp"
+        tint = _fx._char_tint(sheet) if sheet.exists() else None
+        if tint:
+            pet_hue = f"角色主色约 {round(_fx.hue_of(tint))}°（RGB {tint}）"
+    except Exception:
+        pet_hue = ""
+    user = f"""宠物：{job.name}（赛尔号 id {job.pid}）。{pet_hue}
 图集：8 列 × 9 行，每格 192×208，每行前 6 帧循环。行 1/2 由行 0 自动派生，不要写。
 可写行：
 {rows}
 
-可选特效（只能从这只精灵自己的技能里挑，group 必须原样照抄）：
+可选特效（只能从这里挑，group 原样照抄；origin 表明它来自哪只精灵）：
 {_effects_brief(effects)}
 
 当前 recipe（自动生成的，可以改）：
@@ -138,19 +163,7 @@ def build_messages(job, effects: list[dict], recipe: dict, report: dict | None =
 
 {report_txt}
 
-请给出改进后的 recipe，JSON 对象：{{"0": [...], "3": [...], ...}}，只写你要的行。
-每行是从下往上叠的图层列表，两种图层：
-  光晕层: ["halo", [r, g, b], peak, w, h, dx, dy]
-     peak 亮度 100-230；w,h ≤ {MAX_W}；颜色建议取宠物主色系（可以更亮更饱和）。
-  技能层: [group, [6个帧号], 不透明度, 0, w, h, dx, dy, 1.0, 1.0, [x0, y0, x1, y1]]
-     不透明度 0.3-0.8；w,h ≤ {MAX_W}；帧号必须是该 group 真实存在的帧；rect 照抄该特效的。
-要求：
-  · 每个状态看起来像「这只精灵在放技能」，背景有存在感（比默认大、亮）
-  · 颜色跟宠物主色协调（别把灰色/冷色圈放在橙色火系宠物身后）
-  · idle 和 review 要稳（别只有 1 帧突然冒一下）；failed 行只放弱光晕
-  · 想清楚每行对应什么状态：idle=待机呼吸、waving=完成、jumping=开心、
-    failed=失败、waiting=等输入、running=回复中、review=思考
-  · 只输出 JSON"""
+按上面的工作流给出改进后的 recipe：只输出 JSON 对象 {{"0": [...], "3": [...], ...}}。"""
     return [{"role": "system", "content": sys}, {"role": "user", "content": user}]
 
 

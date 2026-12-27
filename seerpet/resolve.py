@@ -92,6 +92,53 @@ def resolve(query: str) -> dict:
     raise LookupError(f"没找到叫「{q}」的精灵，检查名字或直接填 id")
 
 
+def evolution_chain(pid: int) -> list[dict]:
+    """The pet's evolution family, from the wiki's 进化链 section.
+
+    [{"id": 7, "name": "小火猴", "stage": "初级形态"}, ...] in chain order;
+    [] for pets that don't evolve (or when the page can't be fetched).
+
+    Used for VFX: a non-final form like 烈火猴 (8) has thin skills, while its
+    final form 烈焰猩猩 (9) carries the big, high-power effects — those are
+    allowed as extra effect candidates.
+    """
+    key = f"evochain:{pid}"
+    hit = _cached(key)
+    if hit is not None:
+        return hit
+    try:
+        html = _get(_page_url(pid)).decode("utf-8", "replace")
+    except Exception:
+        return []
+    i = html.find('id="进化链"')
+    if i < 0:
+        return []
+    seg = html[i:i + 9000]
+    j = seg.find("相关形态")
+    if j > 0:
+        seg = seg[:j]
+    pids = list(dict.fromkeys(int(m.group(1)) for m in
+                              re.finditer(r'title="精灵:(\d+)"', seg)))
+    labels = re.findall(r'<span class="evo-label">([^<]+)</span>', seg)
+    names = re.findall(r'<div style="display:none;">\d{4}([^<]+)</div>', seg)
+    out = []
+    for k, p in enumerate(pids):
+        out.append({"id": p,
+                    "name": names[k].strip() if k < len(names) else "",
+                    "stage": labels[k].strip() if k < len(labels) else ""})
+    if out:
+        _store(key, out)
+    return out
+
+
+def final_evolution(pid: int) -> dict | None:
+    """Last form of the chain, or None when `pid` is already it (or has none)."""
+    chain = evolution_chain(pid)
+    if not chain or chain[-1]["id"] == pid:
+        return None
+    return chain[-1]
+
+
 def _page_url(pid: int) -> str:
     """BWIKI page URL with the non-ASCII title percent-encoded.
 

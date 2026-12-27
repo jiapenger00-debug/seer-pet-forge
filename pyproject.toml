@@ -24,3 +24,4 @@ include = ["seerpet*"]
 
 [tool.setuptools.package-data]
 "seerpet.ui" = ["index.html"]
+"seerpet" = ["skills/*.md"]

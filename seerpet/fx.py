@@ -343,7 +343,8 @@ def apply(base_sheet: Path, recipe: dict, fx_root: Path, outdir: Path) -> Path:
 
 # ---------------------------------------------------------- skill fetch ----
 def fetch_skills(pid: int, skills: list[dict], workdir: Path,
-                 limit: int | None = None, progress=None) -> list[dict]:
+                 limit: int | None = None, progress=None,
+                 origin: str = "", exclude: tuple[str, ...] = ()) -> list[dict]:
     """Download, export and screen a pet's own skill effects.
 
     Only the pet's own skills are used — never another species' effect.
@@ -358,6 +359,8 @@ def fetch_skills(pid: int, skills: list[dict], workdir: Path,
     picked = skills if limit is None else skills[:limit]
     total = max(1, len(picked))
     for i, sk in enumerate(picked):
+        if str(sk["id"]) in exclude:
+            continue
         if progress:
             progress(f"技能 {sk['id']} {sk.get('name', '')} ({i + 1}/{total})", i / total)
         got = sources.fetch_skill(sk["id"], workdir)
@@ -384,7 +387,8 @@ def fetch_skills(pid: int, skills: list[dict], workdir: Path,
             cand = {"sid": sk["id"], "name": sk.get("name", ""), "group": f"{sk['id']}/{gname}",
                     "frames": frames, "rect": rect, "score": round(score, 3),
                     "fill": round(fill, 3), "source": got["source"],
-                    "hue": effect_hue(exp / gname, frames)}
+                    "hue": effect_hue(exp / gname, frames),
+                    "origin": origin or str(pid)}
             if best is None or cand["fill"] > best.get("fill", 0.0):
                 best = cand
         if best:
