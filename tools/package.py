@@ -30,11 +30,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cli", action="store_true", help="打包命令行版")
     ap.add_argument("--clean", action="store_true")
+    ap.add_argument("--dist", default=str(DIST), help="输出目录（默认 dist/）")
     args = ap.parse_args()
+    dist = Path(args.dist)
 
     ensure_runtime()
     if args.clean:
-        for d in (DIST, ROOT / "build"):
+        for d in (dist, ROOT / "build"):
             shutil.rmtree(d, ignore_errors=True)
 
     from PyInstaller.__main__ import run as pyinstaller_run
@@ -46,7 +48,7 @@ def main() -> int:
         "--name", name,
         "--noconfirm",
         "--onedir",
-        "--distpath", str(DIST),
+        "--distpath", str(dist),
         "--workpath", str(ROOT / "build"),
         "--specpath", str(ROOT / "build"),
         "--paths", str(ROOT),
@@ -70,7 +72,7 @@ def main() -> int:
     print("pyinstaller", " ".join(opts))
     pyinstaller_run(opts)
 
-    exe = DIST / name / (f"{name}.exe" if sys.platform == "win32" else name)
+    exe = dist / name / (f"{name}.exe" if sys.platform == "win32" else name)
     if not exe.exists():
         print("✗ 没生成 exe", file=sys.stderr)
         return 1
